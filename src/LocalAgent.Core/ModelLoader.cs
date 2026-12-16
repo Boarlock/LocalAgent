@@ -12,17 +12,16 @@ public sealed class ModelLoader :IDisposable {
 
     public bool IsLoaded => _weights is not null;
 
-    public async Task LoadModel(uint contextSize = 8192) {
+    public async Task LoadModel(uint contextSize = 4096) {
 
-        if (string.IsNullOrWhiteSpace(ModelPath) || !File.Exists(ModelPath)) {
-
+        if (string.IsNullOrWhiteSpace(ModelPath) || !File.Exists(ModelPath))
             throw new FileNotFoundException("GGUF model file was not found.", ModelPath);
-        }
-
+        
         // Release any previously loaded model/context before loading a new one
         Dispose();
 
         var parameters = new ModelParams(ModelPath) {
+
             ContextSize = contextSize,
             GpuLayerCount = 0 // Android CPU backend runs layers on CPU
         };

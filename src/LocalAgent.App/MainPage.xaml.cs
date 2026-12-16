@@ -1,16 +1,13 @@
 using LocalAgent.Core;
-using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
 namespace LocalAgent.App;
 
-public partial class MainPage : ContentPage, INotifyPropertyChanged {
+public partial class MainPage : ContentPage {
 
     private string _status = "Not loaded";
     private bool _isLoading;
     private ModelLoader? _loader;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Status {
 
@@ -53,7 +50,7 @@ public partial class MainPage : ContentPage, INotifyPropertyChanged {
         }
         catch (Exception ex) {
 
-            Status = $"Load failed: {ex.Message}";
+            Status = $"Load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath()}";
         }
         finally {
 
@@ -71,6 +68,23 @@ public partial class MainPage : ContentPage, INotifyPropertyChanged {
         return true;
     }
 
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    private string DiagnoseModelPath() {
+
+        var path = ModelLoader.ModelPath;
+        var dir = Path.GetDirectoryName(path);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"Path: {path}");
+        sb.AppendLine($"Exists: {File.Exists(path)}");
+
+        if (File.Exists(path))
+            sb.AppendLine($"Size: {new FileInfo(path).Length:N0}");
+
+        sb.AppendLine($"Dir exists: {Directory.Exists(dir)}");
+
+        if (Directory.Exists(dir))
+            foreach (var f in Directory.GetFiles(dir))
+                sb.AppendLine($" {Path.GetFileName(f)} ({new FileInfo(f).Length:N0})");
+
+        return sb.ToString();
+    }
 }
