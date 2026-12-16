@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/LocalAgent.App/">
+    <Project Path="src/LocalAgent.App/App.csproj">
+      <Deploy Solution="Debug|*" />
+    </Project>
+  </Folder>
+  <Folder Name="/src/LocalAgent.Core/">
+    <Project Path="src/LocalAgent.Core/Core.csproj" />
+  </Folder>
+</Solution>
