@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/lib/" />
+  <Folder Name="/lib/LocalAgent.State/">
+    <Project Path="lib/LocalAgent.State/StateMachine.csproj" />
+  </Folder>
   <Folder Name="/src/" />
   <Folder Name="/src/LocalAgent.App/">
     <Project Path="src/LocalAgent.App/App.csproj">
