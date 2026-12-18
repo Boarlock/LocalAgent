@@ -28,6 +28,8 @@ public class Tools {
 
             if (pred(T)) 
                 dirs[i].Result = ToolResult.Skipped;
+
+
         }
     } 
 }
