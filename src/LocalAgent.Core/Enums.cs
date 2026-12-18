@@ -37,3 +37,12 @@ public enum SubStatesEnum {
     Cancelled,
     Failed
 }
+
+public enum ToolResult {
+
+    None = 0,
+    Ok,
+    Skipped,
+    Cancelled,
+    Failed
+}

@@ -1,83 +1,34 @@
-using Android.Content;
-using System.Text.Json;
 using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
 public class Permissions {
 
-    private readonly SemaphoreSlim _lock = new(1, 1);
+    public List<Uri> Uris { get; } = [];
 
-    public Permissions(string root) {
+    public void AddUris(params Uri[] uris) {
 
-        string perm = "Permissions.json";
+        bool changed = false;
 
-        _tempPermissionJsonPath = Path.Combine(root, "Temp", perm);
-        _permissionJsonPath = Path.Combine(root, perm);
-    }
+        foreach (Uri uri in uris)
+            if (!Uris.Contains(uri)) {
 
-    private readonly string _tempPermissionJsonPath;
-    private readonly string _permissionJsonPath;
-    private HashSet<Uri> _uris { get; } = [];
+                changed = true;
+                Uris.Add(uri);
+            }
 
-    private static JsonSerializerOptions WriteOptions = new() {
-
-        WriteIndented = true
-    };
-
-    public async Task AddUris(params Uri[] uris) {
-
-        await _lock.WaitAsync();
-
-        try {
-
-            bool changed = false;
-
-            foreach (Uri uri in uris)
-                changed |= _uris.Add(uri);
-
-            if (!changed)
-                return;
-
-            await UpdateUris();
-        }
-        finally {
-
-            _lock.Release();
-        }
-    }
-
-    public async Task RevokeUris(params Uri[] uris) {
-
-        await _lock.WaitAsync();
-
-        try {
-
-            bool changed = false;
-
-            foreach (Uri uri in uris)
-                changed |= _uris.Remove(uri);
-
-            if (!changed)
-                return;
-
-            await UpdateUris();
-        }
-        finally {
-
-            _lock.Release();
-        }
-    }
-
-    private async Task UpdateUris() {
-
-        string json = JsonSerializer.Serialize(_uris, WriteOptions);
-
-        await File.WriteAllTextAsync(_tempPermissionJsonPath, json);
-
-        if (!File.Exists(_tempPermissionJsonPath))
+        if (!changed)
             return;
+    }
 
-        File.Move(_tempPermissionJsonPath, _permissionJsonPath, true);
+    public void RevokeUris(params Uri[] uris) {
+
+        bool changed = false;
+
+        foreach (Uri uri in uris)
+            changed |= Uris.Remove(uri);
+
+        if (!changed)
+            return;
     }
 }
