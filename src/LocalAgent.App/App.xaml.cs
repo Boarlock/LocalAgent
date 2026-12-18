@@ -15,6 +15,7 @@ public partial class App : Application {
         _modelPath = Path.Combine(root, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
         ModelLoader.ModelPath = _modelPath;
 
+        Directory.CreateDirectory(Path.Combine(root, "Temp"));
         Perms = new(root);
     }
 

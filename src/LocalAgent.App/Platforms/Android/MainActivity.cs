@@ -1,7 +1,8 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
-using Android.OS;
+using System.Security;
+using System.Diagnostics;
 using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
@@ -13,10 +14,12 @@ public class MainActivity : MauiAppCompatActivity {
 
     public async Task InitializeAsync() {
 
-        foreach (var permission in ContentResolver!.PersistedUriPermissions) {
+        var uris = ContentResolver!.PersistedUriPermissions
+            .Where(p => p?.Uri is not null)
+            .Select(p => p.Uri!)
+            .ToArray();
 
-            await App.Perms.AddUri(permission.Uri);
-        }
+        await App.Perms.AddUris(uris);
     }
 
     public async Task RequestPermissionAsync() {
@@ -36,7 +39,27 @@ public class MainActivity : MauiAppCompatActivity {
         Uri? uri = await _uriTask.Task;
 
         if (uri is not null)
-            await App.Perms.AddUri(uri);
+            await App.Perms.AddUris(uri);
+    }
+
+    public async Task RevokePermissionsAsync(params Uri[] uris) {
+
+        foreach (Uri uri in uris) {
+
+            try {
+
+                ContentResolver!.ReleasePersistableUriPermission(
+                    uri,
+                    ActivityFlags.GrantReadUriPermission |
+                    ActivityFlags.GrantWriteUriPermission);
+            }
+            catch (SecurityException ex) {
+
+                Debug.WriteLine("Permission has already been revoked: ", ex);
+            }
+        }
+
+        await App.Perms.RevokeUris(uris);
     }
 
     protected override void OnActivityResult(
