@@ -1,7 +1,7 @@
 <Solution>
   <Folder Name="/lib/" />
-  <Folder Name="/lib/LocalAgent.State/">
-    <Project Path="lib/LocalAgent.State/StateMachine.csproj" />
+  <Folder Name="/lib/LocalAgent.StateMachine/">
+    <Project Path="lib/LocalAgent.StateMachine/StateMachine.csproj" />
   </Folder>
   <Folder Name="/src/" />
   <Folder Name="/src/LocalAgent.App/">

@@ -61,6 +61,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="..\..\lib\LocalAgent.StateMachine\StateMachine.csproj" />
 		<ProjectReference Include="..\LocalAgent.Core\Core.csproj" />
 	</ItemGroup>
 
