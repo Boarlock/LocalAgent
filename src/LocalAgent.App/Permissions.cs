@@ -1,3 +1,4 @@
+using Microsoft.Maui.ApplicationModel;
 using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
@@ -5,6 +6,14 @@ namespace LocalAgent.App;
 public class Permissions {
 
     public List<Uri> Uris { get; } = [];
+
+    public List<Uri> UpdatedUris() {
+
+        if (Platform.CurrentActivity is MainActivity activity)
+            activity.Update();
+
+        return Uris;
+    }
 
     public void AddUris(params Uri[] uris) {
 

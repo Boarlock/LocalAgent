@@ -1,10 +1,16 @@
 
 namespace LocalAgent.Core;
 
+public enum Cycle {
+
+    Idle,
+    AssemblingPrompt,
+    Generating,
+    Parsing
+}
+
 public enum StatesEnum {
 
-    Idle = 0,
-    Intake,
     Planning,
     AwaitingClarification,
     AwaitingPlanApproval,
@@ -12,18 +18,12 @@ public enum StatesEnum {
     Replanning,
     Synthesizing,
     Completing,
-    Terminal
+    Done,
+    Cancelled,
+    Failed
 }
 
 public enum SubStatesEnum {
-
-    None = 0,
-
-    AssemblingPrompt,
-    Generating,
-    Parsing,
-
-    RetryingParse,
 
     SelectingStep,
     ValidatingCall,
@@ -32,10 +32,6 @@ public enum SubStatesEnum {
     Verifying,
     RecordingResult,
     ApplyingTable,
-
-    Done,
-    Cancelled,
-    Failed
 }
 
 public enum ToolResult {

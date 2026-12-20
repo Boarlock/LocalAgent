@@ -1,6 +1,7 @@
 using LocalAgent.Core;
 using LocalAgent.StateMachine;
 using Machine = LocalAgent.StateMachine.StateMachine;
+using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
@@ -8,60 +9,78 @@ public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
 public class TaskState {
 
-    public Machine Machine { get; } = new();
+    public Guid Id { get; } = Guid.NewGuid();
+    public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
+    public Machine Machine { get; } = new(); // one StateMachine instance per task; owns TaskState
 
     public Dictionary<EnumKey, State> States { get; } = [];
-    public Dictionary<SubstateKey, State> SubStates { get; } = [];
+    public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
+
+    public static List<Uri> AllowedDirectories
+        => App.Perms.UpdatedUris();
 
     public TaskState() {
 
-        States.Add(EnumKey.Create(StatesEnum.Idle), Machine.CreateState(StatesEnum.Idle));
-        States.Add(EnumKey.Create(StatesEnum.Intake), Machine.CreateState(StatesEnum.Intake));
-        States.Add(EnumKey.Create(StatesEnum.AwaitingClarification), Machine.CreateState(StatesEnum.AwaitingClarification));
-        States.Add(EnumKey.Create(StatesEnum.AwaitingPlanApproval), Machine.CreateState(StatesEnum.AwaitingPlanApproval));
-        States.Add(EnumKey.Create(StatesEnum.Replanning), Machine.CreateState(StatesEnum.Replanning));
-        States.Add(EnumKey.Create(StatesEnum.Completing), Machine.CreateState(StatesEnum.Completing));
-
-        State planning = Machine.CreateState(StatesEnum.Planning);
-        State executing = Machine.CreateState(StatesEnum.Executing);
-        State synthesizing = Machine.CreateState(StatesEnum.Synthesizing);
-        State terminal = Machine.CreateState(StatesEnum.Terminal);
-        EnumKey planningKey = EnumKey.Create(StatesEnum.Planning);
-        EnumKey executingKey = EnumKey.Create(StatesEnum.Executing);
-        EnumKey synthesizingKey = EnumKey.Create(StatesEnum.Synthesizing);
-        EnumKey terminalKey = EnumKey.Create(StatesEnum.Terminal);
-
-        States.Add(planningKey, planning);
-        States.Add(executingKey, executing);
-        States.Add(synthesizingKey, synthesizing);
-        States.Add(terminalKey, terminal);
-
         // Planning
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.AssemblingPrompt), planningKey), planning.CreateState(SubStatesEnum.AssemblingPrompt));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Generating), planningKey), planning.CreateState(SubStatesEnum.Generating));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Parsing), planningKey), planning.CreateState(SubStatesEnum.Parsing));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.RetryingParse), planningKey), planning.CreateState(SubStatesEnum.RetryingParse));
+        State planning = AddState(StatesEnum.Planning);
+        EnumKey planningKey = EnumKey.Create(StatesEnum.Planning);
+        AddSubState(planning, planningKey, Cycle.Idle);
+        AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
+        AddSubState(planning, planningKey, Cycle.Generating);
+        AddSubState(planning, planningKey, Cycle.Parsing);
+
+        AddState(StatesEnum.AwaitingClarification); // optional; capped
+        AddState(StatesEnum.AwaitingPlanApproval); // only if plan contains writes/deletes/network-send
 
         // Executing
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.SelectingStep), executingKey), executing.CreateState(SubStatesEnum.SelectingStep));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.AssemblingPrompt), executingKey), executing.CreateState(SubStatesEnum.AssemblingPrompt));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Generating), executingKey), executing.CreateState(SubStatesEnum.Generating));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Parsing), executingKey), executing.CreateState(SubStatesEnum.Parsing));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.ValidatingCall), executingKey), executing.CreateState(SubStatesEnum.ValidatingCall));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.AwaitingApproval), executingKey), executing.CreateState(SubStatesEnum.AwaitingApproval));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.RunningTool), executingKey), executing.CreateState(SubStatesEnum.RunningTool));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Verifying), executingKey), executing.CreateState(SubStatesEnum.Verifying));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.RecordingResult), executingKey), executing.CreateState(SubStatesEnum.RecordingResult));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.ApplyingTable), executingKey), executing.CreateState(SubStatesEnum.ApplyingTable));
+        State executing = AddState(StatesEnum.Executing);
+        EnumKey executingKey = EnumKey.Create(StatesEnum.Executing);
+        AddSubState(executing, executingKey, Cycle.Idle);
+        AddSubState(executing, executingKey, SubStatesEnum.SelectingStep);
+        AddSubState(executing, executingKey, Cycle.AssemblingPrompt);
+        AddSubState(executing, executingKey, Cycle.Generating);
+        AddSubState(executing, executingKey, Cycle.Parsing);
+        AddSubState(executing, executingKey, SubStatesEnum.ValidatingCall);
+        AddSubState(executing, executingKey, SubStatesEnum.AwaitingApproval);
+        AddSubState(executing, executingKey, SubStatesEnum.RunningTool);
+        AddSubState(executing, executingKey, SubStatesEnum.Verifying);
+        AddSubState(executing, executingKey, SubStatesEnum.RecordingResult);
+        AddSubState(executing, executingKey, SubStatesEnum.ApplyingTable); // TABLE steps: batch approve, then loop in code
+
+        // Replanning
+        State replanning = AddState(StatesEnum.Planning);
+        EnumKey replanningKey = EnumKey.Create(StatesEnum.Planning);
+        AddSubState(replanning, replanningKey, Cycle.Idle);
+        AddSubState(replanning, replanningKey, Cycle.AssemblingPrompt);
+        AddSubState(replanning, replanningKey, Cycle.Generating);
+        AddSubState(replanning, replanningKey, Cycle.Parsing);
 
         // Synthesizing
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.AssemblingPrompt), synthesizingKey), synthesizing.CreateState(SubStatesEnum.AssemblingPrompt));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Generating), synthesizingKey), synthesizing.CreateState(SubStatesEnum.Generating));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Parsing), synthesizingKey), synthesizing.CreateState(SubStatesEnum.Parsing));
+        State synthesizing = AddState(StatesEnum.Planning);
+        EnumKey synthesizingKey = EnumKey.Create(StatesEnum.Planning);
+        AddSubState(synthesizing, synthesizingKey, Cycle.Idle);
+        AddSubState(synthesizing, synthesizingKey, Cycle.AssemblingPrompt);
+        AddSubState(synthesizing, synthesizingKey, Cycle.Generating);
+        AddSubState(synthesizing, synthesizingKey, Cycle.Parsing);
 
-        // Terminal
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Done), terminalKey), terminal.CreateState(SubStatesEnum.Done));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Cancelled), terminalKey), terminal.CreateState(SubStatesEnum.Cancelled));
-        SubStates.Add(new SubstateKey(EnumKey.Create(SubStatesEnum.Failed), terminalKey), terminal.CreateState(SubStatesEnum.Failed));
+        AddState(StatesEnum.Completing); // audit log, memory file, discard context
+        AddState(StatesEnum.Done);
+        AddState(StatesEnum.Cancelled);
+        AddState(StatesEnum.Failed);
     }
+
+    private State AddState(StatesEnum stateEnum) {
+
+        State s = Machine.CreateState(stateEnum);
+        States.Add(EnumKey.Create(stateEnum), s);
+        return s;
+    }
+
+    private void AddSubState<TKey>(
+        State parent,
+        EnumKey parentKey,
+        TKey subEnum)
+        where TKey : struct, Enum
+            => SubStates.Add(new SubstateKey(EnumKey.Create(subEnum), parentKey), parent.CreateState(subEnum));
+    
 }

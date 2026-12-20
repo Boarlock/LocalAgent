@@ -20,9 +20,10 @@ namespace LocalAgent.App;
         ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity {
 
+    private readonly SemaphoreSlim _uriLock = new(1, 1);
     private TaskCompletionSource<Uri?>? _uriTask;
 
-    public async Task InitializeAsync() {
+    public void Update() {
 
         var uris = ContentResolver!.PersistedUriPermissions
             .Where(p => p?.Uri is not null)
@@ -34,25 +35,33 @@ public class MainActivity : MauiAppCompatActivity {
 
     public async Task RequestPermissionAsync() {
 
-        _uriTask = new TaskCompletionSource<Uri?>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
+        await _uriLock.WaitAsync();
 
-        var intent = new Intent(Intent.ActionOpenDocumentTree);
+        try {
+            _uriTask = new TaskCompletionSource<Uri?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        intent.AddFlags(
-            ActivityFlags.GrantReadUriPermission |
-            ActivityFlags.GrantWriteUriPermission |
-            ActivityFlags.GrantPersistableUriPermission);
+            var intent = new Intent(Intent.ActionOpenDocumentTree);
 
-        StartActivityForResult(intent, 100);
+            intent.AddFlags(
+                ActivityFlags.GrantReadUriPermission |
+                ActivityFlags.GrantWriteUriPermission |
+                ActivityFlags.GrantPersistableUriPermission);
 
-        Uri? uri = await _uriTask.Task;
+            StartActivityForResult(intent, 100);
 
-        if (uri is not null)
-            App.Perms.AddUris(uri);
+            Uri? uri = await _uriTask.Task;
+
+            if (uri is not null)
+                App.Perms.AddUris(uri);
+        }
+        finally {
+
+            _uriTask = null;
+            _uriLock.Release();
+        }
     }
 
-    public async Task RevokePermissionsAsync(params Uri[] uris) {
+    public void RevokePermissions(params Uri[] uris) {
 
         foreach (Uri uri in uris) {
 

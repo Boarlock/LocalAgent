@@ -4,7 +4,7 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
-    public static string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
+    public string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
     public string ModelPath { get; }
 
     public DirectoryInfo? ModelsDir { get; }
@@ -22,9 +22,11 @@ public partial class App : Application {
 
         ModelPath = Path.Combine(ModelsDir.FullName, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
         ModelLoader.ModelPath = ModelPath;
+    }
 
-        // Making sure task creation works correctly
-        Tasks.Add(new TaskState());
+    public void Begin() {
+
+        Tasks.Add(new());
     }
 
 	protected override Window CreateWindow(IActivationState? activationState)
