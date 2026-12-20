@@ -11,7 +11,7 @@ public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 public class TaskState {
 
     private bool _accessedFiles
-        => Directories is { Count: > 0 };
+        => Documents is { Count: > 0 };
 
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
@@ -21,8 +21,7 @@ public class TaskState {
     public Dictionary<EnumKey, State> States { get; } = [];
     public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
 
-    public Dictionary<DocumentFile, List<DocumentFile>> Directories { get; } = [];
-    public Dictionary<DocumentFile, List<DocumentFile>> Files { get; } = [];
+    public Dictionary<DocumentFile, Dictionary<Document, ToolResult>> Documents { get; } = [];
 
     public TaskState() {
 

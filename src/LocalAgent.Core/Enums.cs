@@ -36,9 +36,19 @@ public enum SubStatesEnum {
 
 public enum ToolResult {
 
-    None = 0,
     Ok,
-    Skipped,
+    PermissionDenied,
+    InvalidURI,
     Cancelled,
-    Failed
+    DatabaseFailure,
+    RemoteFailure,
+    OutOfMemory,
+    GeneralFailure
+}
+
+public enum DirectoryStatus {
+
+    Unknown,
+    True,
+    False
 }

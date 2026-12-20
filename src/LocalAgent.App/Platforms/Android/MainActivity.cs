@@ -20,27 +20,16 @@ namespace LocalAgent.App;
         ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity {
 
-    private readonly SemaphoreSlim _uriLock = new(1, 1);
+    public void RequestPermission() {
 
-    public async Task RequestPermissionAsync() {
+        var intent = new Intent(Intent.ActionOpenDocumentTree);
 
-        await _uriLock.WaitAsync();
+        intent.AddFlags(
+            ActivityFlags.GrantReadUriPermission |
+            ActivityFlags.GrantWriteUriPermission |
+            ActivityFlags.GrantPersistableUriPermission);
 
-        try {
-
-            var intent = new Intent(Intent.ActionOpenDocumentTree);
-
-            intent.AddFlags(
-                ActivityFlags.GrantReadUriPermission |
-                ActivityFlags.GrantWriteUriPermission |
-                ActivityFlags.GrantPersistableUriPermission);
-
-            StartActivityForResult(intent, 100);
-        }
-        finally {
-
-            _uriLock.Release();
-        }
+        StartActivityForResult(intent, 100);
     }
 
     public void RevokePermissions(params Uri[] uris) {
