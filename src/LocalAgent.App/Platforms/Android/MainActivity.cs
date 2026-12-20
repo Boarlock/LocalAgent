@@ -21,24 +21,12 @@ namespace LocalAgent.App;
 public class MainActivity : MauiAppCompatActivity {
 
     private readonly SemaphoreSlim _uriLock = new(1, 1);
-    private TaskCompletionSource<Uri?>? _uriTask;
-
-    public void Update() {
-
-        var uris = ContentResolver!.PersistedUriPermissions
-            .Where(p => p?.Uri is not null)
-            .Select(p => p.Uri!)
-            .ToArray();
-
-        App.Perms.AddUris(uris);
-    }
 
     public async Task RequestPermissionAsync() {
 
         await _uriLock.WaitAsync();
 
         try {
-            _uriTask = new TaskCompletionSource<Uri?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
             var intent = new Intent(Intent.ActionOpenDocumentTree);
 
@@ -48,15 +36,9 @@ public class MainActivity : MauiAppCompatActivity {
                 ActivityFlags.GrantPersistableUriPermission);
 
             StartActivityForResult(intent, 100);
-
-            Uri? uri = await _uriTask.Task;
-
-            if (uri is not null)
-                App.Perms.AddUris(uri);
         }
         finally {
 
-            _uriTask = null;
             _uriLock.Release();
         }
     }
@@ -77,8 +59,6 @@ public class MainActivity : MauiAppCompatActivity {
                 Debug.WriteLine("Permission has already been revoked: ", ex);
             }
         }
-
-        App.Perms.RevokeUris(uris);
     }
 
     protected override void OnActivityResult(
@@ -94,7 +74,6 @@ public class MainActivity : MauiAppCompatActivity {
         if (resultCode != Result.Ok ||
             data?.Data is not Uri uri) {
 
-            _uriTask?.TrySetResult(null);
             return;
         }
 
@@ -103,7 +82,5 @@ public class MainActivity : MauiAppCompatActivity {
             ActivityFlags.GrantWriteUriPermission);
 
         ContentResolver!.TakePersistableUriPermission(uri, flags);
-
-        _uriTask?.TrySetResult(uri);
     }
 }

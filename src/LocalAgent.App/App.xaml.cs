@@ -1,4 +1,5 @@
 using LocalAgent.Core;
+using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
@@ -10,8 +11,14 @@ public partial class App : Application {
     public DirectoryInfo? ModelsDir { get; }
     public DirectoryInfo? TempDir { get; }
 
-    public static Permissions Perms { get; } = new();
-    public static List<TaskState> Tasks { get; } = [];
+    public List<TaskState> Tasks { get; } = [];
+
+    public static Uri[] PersistedUris
+        => [ .. Android.App.Application.Context
+               .ContentResolver!
+               .PersistedUriPermissions
+               .Where(p => p?.Uri is not null)
+               .Select(p => p.Uri!) ];
 
     public App() {
 
