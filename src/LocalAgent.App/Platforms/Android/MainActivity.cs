@@ -7,7 +7,17 @@ using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
-[Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTop, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+[Activity(
+    Theme = "@style/Maui.SplashTheme",
+    MainLauncher = true,
+    LaunchMode = LaunchMode.SingleTop,
+    ConfigurationChanges =
+        ConfigChanges.ScreenSize |
+        ConfigChanges.Orientation |
+        ConfigChanges.UiMode |
+        ConfigChanges.ScreenLayout |
+        ConfigChanges.SmallestScreenSize |
+        ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity {
 
     private TaskCompletionSource<Uri?>? _uriTask;
@@ -19,7 +29,7 @@ public class MainActivity : MauiAppCompatActivity {
             .Select(p => p.Uri!)
             .ToArray();
 
-        await App.Perms.AddUris(uris);
+        App.Perms.AddUris(uris);
     }
 
     public async Task RequestPermissionAsync() {
@@ -39,7 +49,7 @@ public class MainActivity : MauiAppCompatActivity {
         Uri? uri = await _uriTask.Task;
 
         if (uri is not null)
-            await App.Perms.AddUris(uri);
+            App.Perms.AddUris(uri);
     }
 
     public async Task RevokePermissionsAsync(params Uri[] uris) {
@@ -59,7 +69,7 @@ public class MainActivity : MauiAppCompatActivity {
             }
         }
 
-        await App.Perms.RevokeUris(uris);
+        App.Perms.RevokeUris(uris);
     }
 
     protected override void OnActivityResult(

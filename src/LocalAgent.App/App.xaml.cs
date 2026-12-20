@@ -4,19 +4,23 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
+    public static string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
+    public string ModelPath { get; }
+
+    public DirectoryInfo? ModelsDir { get; }
+    public DirectoryInfo? TempDir { get; }
+
     public static Permissions Perms { get; private set; } = null!;
-    private readonly string _modelPath;
 
     public App() {
 
 		InitializeComponent();
 
-        string root = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
-        _modelPath = Path.Combine(root, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
-        ModelLoader.ModelPath = _modelPath;
+        ModelsDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Models"));
+        TempDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Temp"));
 
-        Directory.CreateDirectory(Path.Combine(root, "Temp"));
-        Perms = new(root);
+        ModelPath = Path.Combine(ModelsDir.FullName, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
+        ModelLoader.ModelPath = ModelPath;
     }
 
 	protected override Window CreateWindow(IActivationState? activationState)
