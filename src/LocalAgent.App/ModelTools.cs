@@ -1,13 +1,16 @@
 using Android.Content;
 using Android.Provider;
 using AndroidX.DocumentFile.Provider;
-using Java.Lang;
 using LocalAgent.Core;
 using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
-public record struct Document(DocumentFile Doc, DirectoryStatus IsDirectory);
+public record Document(
+    string Name,
+    DocumentFile? Directory,
+    DirectoryStatus IsDirectory,
+    ToolResult Result);
 
 public class ModelTools(TaskState parent) {
 
@@ -15,31 +18,62 @@ public class ModelTools(TaskState parent) {
 
     public void CacheEnumeratedDirectories() {
 
+        Parent.CachedDocs = false;
+        Parent.RootResults.Clear();
         Parent.Documents.Clear();
 
         var context = Android.App.Application.Context;
+        Dictionary<string, int> nameCounts = [];
 
         foreach (Uri dir in App.PersistedUris) {
 
-            DocumentFile? directory = DocumentFile.FromTreeUri(
-                context,
-                dir);
+            string name = dir.GetFileName(context) ?? "Unknown";
+            nameCounts.TryGetValue(name, out int count);
+            count++;
 
-            if (directory is null)
+            nameCounts[name] = count;
+
+            if (count > 1)
+                name = $"{name} ({count})";
+
+            DocumentFile? directory;
+            ToolResult result;
+
+            try {
+
+                directory = DocumentFile.FromTreeUri(
+                    context,
+                    dir);
+
+                result = directory is null
+                    ? ToolResult.InvalidURI
+                    : ToolResult.Ok;
+            }
+            catch (System.Exception ex) {
+
+                result = GetToolResult(ex);
                 continue;
+            }
 
-            RecurseDirectories(directory);
+            Parent.RootResults.Add(new Document(name, directory, DirectoryStatus.True, result));
+
+            if (result is ToolResult.Ok)
+                RecurseDirectories(directory!);
         }
+
+        Parent.CachedDocs = true;
     }
 
     private void RecurseDirectories(DocumentFile parent) {
 
         var context = Android.App.Application.Context;
-        Dictionary<Document, ToolResult> docs = [];
+        List<Document> docs = [];
 
         try {
 
             foreach (DocumentFile child in parent.ListFiles()) {
+
+                string name = child.Uri?.GetFileName(context) ?? "Unknown";
 
                 var result = GetDirectoryStatus(
                         context.ContentResolver!,
@@ -49,23 +83,23 @@ public class ModelTools(TaskState parent) {
 
                     if (isDirectory) {
 
-                        docs.Add(new Document(child, DirectoryStatus.True), result.Result);
+                        docs.Add(new Document(name, child, DirectoryStatus.True, result.Result));
                         RecurseDirectories(child);
                     }
                     else {
 
-                        docs.Add(new Document(child, DirectoryStatus.False), result.Result);
+                        docs.Add(new Document(name, child, DirectoryStatus.False, result.Result));
                     }
                 }
                 else {
 
-                    docs.Add(new Document(child, DirectoryStatus.Unknown), result.Result);
+                    docs.Add(new Document(name, child, DirectoryStatus.Unknown, result.Result));
                 }
             }
         }
         catch (System.Exception ex) {
 
-            docs[new Document(parent, DirectoryStatus.True)] = GetToolResult(ex);
+            docs.Add(new Document("Unknown", parent, DirectoryStatus.True, GetToolResult(ex)));
         }
 
         Parent.Documents[parent] = docs;
@@ -78,13 +112,16 @@ public class ModelTools(TaskState parent) {
             System.Security.SecurityException =>
                 ToolResult.PermissionDenied,
 
-            SecurityException =>
+            Java.Lang.SecurityException =>
                 ToolResult.PermissionDenied,
 
-            IllegalArgumentException =>
+            Java.Lang.IllegalArgumentException =>
                 ToolResult.InvalidURI,
 
-            OperationCanceledException =>
+            System.OperationCanceledException =>
+                ToolResult.Cancelled,
+
+            Android.OS.OperationCanceledException =>
                 ToolResult.Cancelled,
 
             Android.Database.SQLException =>
@@ -93,14 +130,14 @@ public class ModelTools(TaskState parent) {
             Android.OS.RemoteException =>
                 ToolResult.RemoteFailure,
 
-            OutOfMemoryException =>
+            System.OutOfMemoryException =>
                 ToolResult.OutOfMemory,
 
             _ => ToolResult.GeneralFailure
         };
     }
 
-    public static (bool? IsDirectory, ToolResult Result) GetDirectoryStatus(
+    private static (bool? IsDirectory, ToolResult Result) GetDirectoryStatus(
         ContentResolver resolver,
         Uri uri) {
 
@@ -131,7 +168,14 @@ public class ModelTools(TaskState parent) {
         }
         finally {
 
-            cursor?.Dispose();
+            try {
+
+                cursor?.Dispose();
+            }
+            catch (System.Exception) {
+
+                // Ignore cleanup failure.
+            }
         }
     }
 }

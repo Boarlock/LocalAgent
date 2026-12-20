@@ -1,6 +1,7 @@
+using AndroidX.DocumentFile.Provider;
 using LocalAgent.Core;
 using LocalAgent.StateMachine;
-using AndroidX.DocumentFile.Provider;
+using System.Text;
 using Machine = LocalAgent.StateMachine.StateMachine;
 using Uri = Android.Net.Uri;
 
@@ -10,9 +11,6 @@ public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
 public class TaskState {
 
-    private bool _accessedFiles
-        => Documents is { Count: > 0 };
-
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
     public Machine Machine { get; } = new(); // one StateMachine instance per task
@@ -21,7 +19,11 @@ public class TaskState {
     public Dictionary<EnumKey, State> States { get; } = [];
     public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
 
-    public Dictionary<DocumentFile, Dictionary<Document, ToolResult>> Documents { get; } = [];
+    public List<Document> RootResults { get; } = []; // Shows whether the root dir was able to be accessed at all
+    public Dictionary<DocumentFile, List<Document>> Documents { get; } = []; // Main document heirarchy
+    public bool CachedDocs { get; set; } // Simply shows if docs have been cached
+
+    public string DocumentTree { get; private set; } = "";
 
     public TaskState() {
 
@@ -85,5 +87,67 @@ public class TaskState {
         TKey subEnum)
         where TKey : struct, Enum
             => SubStates.Add(new SubstateKey(EnumKey.Create(subEnum), parentKey), parent.CreateState(subEnum));
-    
+
+    public void CacheDocuments() {
+
+        Tools.CacheEnumeratedDirectories();
+
+        StringBuilder sb = new();
+
+        foreach (Document root in RootResults) {
+
+            sb.AppendLine($"ROOT: {root.Name}/");
+            sb.AppendLine($"STATUS: {root.Result}/");
+            sb.AppendLine();
+
+            if (root.Result is not ToolResult.Ok || root.Directory is null)
+                continue;
+
+            sb.AppendLine($"{root.Name}/");
+            EnumerateCachedDirectories(sb, root.Directory!);
+            sb.AppendLine();
+            sb.AppendLine("END-ROOT");
+            sb.AppendLine();
+        }
+
+        DocumentTree = sb.ToString();
+    }
+
+    private void EnumerateCachedDirectories(
+        StringBuilder sb,
+        DocumentFile directory,
+        string prefix = "") {
+
+        if (!Documents.TryGetValue(directory, out var contents))
+            return;
+
+        for (int i = 0; i < contents.Count; i++) {
+
+            Document document = contents[i];
+            bool isLast = i == contents.Count - 1;
+
+            string connector = isLast ? "└── " : "├── ";
+            string childPrefix = prefix + (isLast ? "    " : "│   ");
+
+            if (document.Result is not ToolResult.Ok) {
+
+                sb.AppendLine($"{prefix}{connector}[ERROR: {document.Result}]");
+                continue;
+            }
+
+            if (document.IsDirectory is DirectoryStatus.False) {
+
+                sb.AppendLine($"{prefix}{connector}[FILE] {document.Name}");
+                continue;
+            }
+
+            if (document.IsDirectory is DirectoryStatus.True) {
+
+                sb.AppendLine($"{prefix}{connector}[DIR] {document.Name}/");
+
+                if (document.Directory is not null)
+                    EnumerateCachedDirectories(sb, document.Directory, childPrefix);
+            }
+        }
+    }
 }
