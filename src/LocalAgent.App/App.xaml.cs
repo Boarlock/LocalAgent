@@ -10,7 +10,8 @@ public partial class App : Application {
     public DirectoryInfo? ModelsDir { get; }
     public DirectoryInfo? TempDir { get; }
 
-    public static Permissions Perms { get; private set; } = null!;
+    public static Permissions Perms { get; } = new();
+    public static List<TaskState> Tasks { get; } = [];
 
     public App() {
 
@@ -21,6 +22,9 @@ public partial class App : Application {
 
         ModelPath = Path.Combine(ModelsDir.FullName, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
         ModelLoader.ModelPath = ModelPath;
+
+        // Making sure task creation works correctly
+        Tasks.Add(new TaskState());
     }
 
 	protected override Window CreateWindow(IActivationState? activationState)
