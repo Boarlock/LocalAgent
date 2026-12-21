@@ -5,13 +5,15 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
+    public ModelLoader Loader = new();
+
     public string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
     public string ModelPath { get; }
 
     public DirectoryInfo? ModelsDir { get; }
     public DirectoryInfo? TempDir { get; }
 
-    public List<TaskState> Tasks { get; } = [];
+    public List<Task> Tasks { get; } = [];
 
     public static Uri[] PersistedUris
         => [ .. Android.App.Application.Context
@@ -28,12 +30,15 @@ public partial class App : Application {
         TempDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Temp"));
 
         ModelPath = Path.Combine(ModelsDir.FullName, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
-        ModelLoader.ModelPath = ModelPath;
+        Loader.ModelPath = ModelPath;
     }
 
-    public void Begin() {
+    public void BeginNewTask() {
 
-        Tasks.Add(new());
+        // Get user prompt before this
+        Tasks.Add(new(this));
+
+        // Do other stuff here, get user prompt
     }
 
 	protected override Window CreateWindow(IActivationState? activationState)

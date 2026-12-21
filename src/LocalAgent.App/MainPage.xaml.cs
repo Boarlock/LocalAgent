@@ -70,7 +70,8 @@ public partial class MainPage : ContentPage {
 
     private string DiagnoseModelPath() {
 
-        var path = ModelLoader.ModelPath;
+        var app = (App)Microsoft.Maui.Controls.Application.Current!;
+        var path = app.ModelPath;
         var dir = Path.GetDirectoryName(path);
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Path: {path}");

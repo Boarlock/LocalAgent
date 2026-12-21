@@ -1,6 +1,7 @@
 using AndroidX.DocumentFile.Provider;
 using LocalAgent.Core;
 using LocalAgent.StateMachine;
+using Microsoft.Extensions.Primitives;
 using System.Diagnostics;
 using System.Text;
 using Machine = LocalAgent.StateMachine.StateMachine;
@@ -9,12 +10,15 @@ namespace LocalAgent.App;
 
 public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
-public class TaskState {
+public sealed class Task {
 
+    public App App { get; }
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
     public Machine Machine { get; } = new(); // one StateMachine instance per task
-    public ModelTools Tools { get; }
+
+    public TaskDocumentCacher Cacher { get; }
+    public TaskDocumentCacher Tools { get; }
 
     public Dictionary<EnumKey, State> States { get; } = [];
     public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
@@ -28,17 +32,21 @@ public class TaskState {
        Individual Document.Result values describe entry-level failures.
        CachedDocs does not indicate that enumeration completed successfully. */
     public bool CachedDocs { get; private set; }
+    public bool CacheIncomplete { get; private set; }
 
-    public string DocumentTree { get; private set; } = "";
+    public string FullDocumentTree { get; private set; } = "";
+    public string RedactedDocumentTree { get; private set; } = "";
 
-    public TaskState() {
+    public Task(App app) {
 
+        App = app;
+        Cacher = new(this);
         Tools = new(this);
 
         // Planning
         (State planning, EnumKey planningKey) = AddState(StatesEnum.Planning);
         AddSubState(planning, planningKey, Cycle.Idle);
-        AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
+        (SubState planningAssemblingPrompt, SubstateKey planningAssemblingPromptKey) = AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
         AddSubState(planning, planningKey, Cycle.Generating);
         AddSubState(planning, planningKey, Cycle.Parsing);
 
@@ -77,6 +85,14 @@ public class TaskState {
         AddState(StatesEnum.Done);
         AddState(StatesEnum.Cancelled);
         AddState(StatesEnum.Failed);
+
+        planningAssemblingPrompt.OnEnter += () => {
+
+            CacheDocuments();
+        };
+
+        Machine.StartState(StatesEnum.Planning);
+        planningAssemblingPrompt.StartState(Cycle.Idle);
     }
 
     private (State, EnumKey) AddState(StatesEnum stateEnum) {
@@ -87,66 +103,87 @@ public class TaskState {
         return (state, stateKey);
     }
 
-    private void AddSubState<TKey>(
+    private (SubState, SubstateKey) AddSubState<TKey>(
         State parent,
         EnumKey parentKey,
         TKey subEnum)
-        where TKey : struct, Enum
-            => SubStates.Add(new SubstateKey(EnumKey.Create(subEnum), parentKey), parent.CreateState(subEnum));
+        where TKey : struct, Enum {
 
-    public void CacheDocuments() {
+        SubState sub = parent.CreateState(subEnum);
+        SubstateKey subKey = new(EnumKey.Create(subEnum), parentKey);
+        SubStates.Add(subKey, parent.CreateState(subEnum));
+        return (sub, subKey);
+    }
+
+    private void CacheDocuments() {
+
+        CachedDocs = false;
+        CacheIncomplete = false;
 
         try {
 
-            CachedDocs = false;
-            Tools.CacheEnumeratedDirectories();
+            Cacher.CacheEnumeratedDirectories();
         }
-        catch (System.OutOfMemoryException ex) {
+        catch (System.Exception ex) when (TaskDocumentCacher.IsAbort(ex)) {
 
-            Debug.WriteLine($"Out Of Memory, {ex}");
-        }
-        catch (System.OperationCanceledException ex) {
-
-            Debug.WriteLine($"Operation Cancelled, {ex}");
-        }
-        catch (Android.OS.OperationCanceledException ex) {
-
-            Debug.WriteLine($"Operation Cancelled, {ex}");
+            CacheIncomplete = true;
+            Debug.WriteLine($"Document caching aborted: {ex}");
         }
 
         CachedDocs = true;
 
-        StringBuilder sb = new();
+        StringBuilder full = new();
+        StringBuilder redact = new();
+
+        // First, so it can't be cut off if you later add a size cap. (fixes 4)
+        if (CacheIncomplete)
+            full.AppendLine("INCOMPLETE: this listing was cut short (cancelled or out of memory). " +
+                          "Folders and files may be missing. Do not assume anything absent from it does not exist.\n");
 
         foreach (Document root in RootResults) {
 
-            sb.AppendLine($"ROOT: {root.Name}/");
-            sb.AppendLine($"STATUS: {root.Result}");
+            full.AppendLine($"ROOT: {root.Name}/");
+            full.AppendLine($"STATUS: {root.Result}");
+
+            redact.AppendLine($"ROOT: {root.Name}/");
+            redact.AppendLine($"STATUS: {root.Result}");
 
             if (root.Result is not ToolResult.Ok || root.Directory is null) {
 
-                sb.AppendLine();
-                sb.AppendLine("END-ROOT");
-                sb.AppendLine();
+                full.AppendLine();
+                full.AppendLine("END-ROOT");
+                full.AppendLine();
                 continue;
             }
 
-            EnumerateCachedDirectories(sb, root.Directory!);
-            sb.AppendLine();
-            sb.AppendLine("END-ROOT");
-            sb.AppendLine();
+            var counts = EnumerateCachedDirectories(full, root.Directory!);
+            full.AppendLine();
+            full.AppendLine("END-ROOT");
+            full.AppendLine();
+
+            redact.AppendLine($"FOLDERS: {counts.Dirs} | FILES: {counts.Files}");
+
+            if (counts.Unknown > 0)
+                redact.AppendLine($"UNKOWN ITEMS: {counts.Unknown}");
+
+            redact.AppendLine();
         }
 
-        DocumentTree = sb.ToString();
+        FullDocumentTree = full.ToString();
+        RedactedDocumentTree = redact.ToString();
     }
 
-    private void EnumerateCachedDirectories(
+    private (int Dirs, int Files, int Unknown) EnumerateCachedDirectories(
         StringBuilder sb,
         DocumentFile directory,
         string prefix = "") {
 
         if (!Documents.TryGetValue(directory, out var contents))
-            return;
+            return (0, 0, 0);
+
+        int dirs = 0;
+        int files = 0;
+        int unknown = 0;
 
         for (int i = 0; i < contents.Count; i++) {
 
@@ -159,22 +196,32 @@ public class TaskState {
             if (document.Result is not ToolResult.Ok) {
 
                 sb.AppendLine($"{prefix}{connector}[ERROR: {document.Result}] {document.Name}");
+                unknown++;
                 continue;
             }
 
             if (document.IsDirectory is DirectoryStatus.False) {
 
                 sb.AppendLine($"{prefix}{connector}[FILE] {document.Name}");
+                files++;
                 continue;
             }
 
             if (document.IsDirectory is DirectoryStatus.True) {
 
                 sb.AppendLine($"{prefix}{connector}[DIR] {document.Name}/");
+                dirs++;
 
-                if (document.Directory is not null)
-                    EnumerateCachedDirectories(sb, document.Directory, childPrefix);
+                if (document.Directory is not null) {
+
+                    var counts = EnumerateCachedDirectories(sb, document.Directory, childPrefix);
+                    unknown += counts.Unknown;
+                    files += counts.Files;
+                    dirs += counts.Dirs;
+                }
             }
         }
+
+        return (dirs, files, unknown);
     }
 }

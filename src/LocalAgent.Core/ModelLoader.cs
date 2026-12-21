@@ -1,16 +1,18 @@
 using LLama;
 using LLama.Common;
+using System.Text;
 
 namespace LocalAgent.Core;
 
-public sealed class ModelLoader :IDisposable {
+public sealed class ModelLoader : IDisposable {
 
-    public static string ModelPath = null!;
+    public string ModelPath = null!;
 
     private LLamaWeights? _weights;
     private LLamaContext? _context;
 
-    public bool IsLoaded => _weights is not null;
+    public bool IsLoaded
+        => _weights is not null;
 
     public async Task LoadModel(uint contextSize = 4096) {
 
@@ -31,6 +33,14 @@ public sealed class ModelLoader :IDisposable {
 
         // Step 2 (optional when verifying load): Create an inference context
         _context = _weights.CreateContext(parameters);
+    }
+
+    public int CountTokens(string text, bool special = true) {
+
+        if (_weights is null)
+            throw new InvalidOperationException("Model is not loaded.");
+
+        return _weights.Tokenize(text, add_bos: false, special: special, Encoding.UTF8).Length;
     }
 
     public void Dispose() {
