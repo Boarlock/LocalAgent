@@ -1,19 +1,28 @@
 using Android.Content;
 using Android.Provider;
-using AndroidX.DocumentFile.Provider;
 using LocalAgent.Core;
 
 namespace LocalAgent.App;
 
-public record Document(
+public record AgentDocument(
+    Guid Id,
+    Uri Directory,
+    Uri? Document,
     string Name,
-    DocumentFile? Directory,
-    DirectoryStatus IsDirectory,
-    ToolResult Result);
+    string Type,
+    string Extension,
+    string Path);
 
 public sealed class AgentTaskDocumentCacher(AgentTask parent) {
 
     private readonly AgentTask Parent = parent;
+
+    private static readonly string[] Projection = [
+
+        DocumentsContract.Document.ColumnDocumentId,
+        DocumentsContract.Document.ColumnDisplayName,
+        DocumentsContract.Document.ColumnMimeType];
+
     private const string Sep = "/";   // was "\\"; models expect '/'
 
     // OOM and cancellation abort the whole walk. They are never recorded as a
@@ -23,98 +32,169 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
                or System.OperationCanceledException
                or Android.OS.OperationCanceledException;
 
-    // "name", then "name (2)", "name (3)"...
-    private static string Unique(
-        Dictionary<string, int> seen,
-        string name) {
-
-        seen.TryGetValue(name, out int n);
-        seen[name] = ++n;
-        return n == 1 ? name : $"{name} ({n})";
-    }
-
     public void CacheEnumeratedDirectories() {
 
-        Parent.RootResults.Clear();
-        Parent.Documents.Clear();
+        Parent.RootDocuments.Clear();
+        Parent.ChildrenDocuments.Clear();
         Parent.DocumentPaths.Clear();
 
         var context = Android.App.Application.Context;
-        Dictionary<string, int> rootNames = [];
+        var resolver = context.ContentResolver ??
+            throw new InvalidOperationException("ContentResolver unavailable.");
 
-        foreach (Uri dir in App.PersistedUris) {
+        Dictionary<string, int> namesSeen = [];
 
-            string name = Unique(rootNames, dir.GetFileName(context) ?? "Unknown");
-            string path = name + Sep;
+        foreach (Uri treeUri in App.PersistedUris) {
 
-            DocumentFile? directory = null;
-            ToolResult result = ToolResult.Ok;
+            string name = "Unknown Name";
+            string? mime = null;
+            string[] type_ext = ["Unknown Type", "Unknown Ext"];
+            Uri? childUri = null;
 
             try {
 
-                directory = DocumentFile.FromTreeUri(context, dir);
+                string treeDocId = DocumentsContract.GetTreeDocumentId(treeUri)!;
+                childUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, treeDocId);
 
-                if (directory is null)
-                    result = ToolResult.InvalidURI;
+                if (childUri is not null) {
+
+                    using var cursor = resolver.Query(childUri, Projection, null, null, null);
+
+                    if (cursor is not null && cursor.MoveToFirst()) {
+
+                        name = cursor.GetString(cursor.GetColumnIndexOrThrow(Projection[1])) ?? name;
+                        mime = cursor.GetString(cursor.GetColumnIndexOrThrow(Projection[2]));
+
+                        if (mime is not null && mime.Split('/') is { Length: 2 } split)
+                            type_ext = split;
+                    }
+                }
             }
-            catch (System.Exception ex) {
+            catch (System.Exception) {
 
-                result = GetToolResult(ex);
+                childUri = null;
             }
 
-            Document root = new(name, directory, DirectoryStatus.True, result);
-            Parent.RootResults.Add(root);
+            string newName = name;
+            int count = 0;
+
+            if (namesSeen.TryGetValue(name, out count)) {
+
+                count++;
+                newName = name + $"({count})";
+            }
+
+            namesSeen[name] = count;
+            string path = newName + Sep;
+
+            AgentDocument root = new(
+                Guid.NewGuid(),
+                treeUri,
+                childUri,
+                name,
+                type_ext[0],
+                type_ext[1],
+                path);
+
             Parent.DocumentPaths[path] = root;
-
-            if (result is ToolResult.Ok)
-                RecurseDirectories(directory!, path);
+            Parent.RootDocuments.Add(root);
+            
+            if (mime is DocumentsContract.Document.MimeTypeDir)
+                RecurseDirectories(
+                    context,
+                    resolver,
+                    root,
+                    path);
         }
     }
 
     private void RecurseDirectories(
-        DocumentFile parent,
+        Context context,
+        ContentResolver resolver,
+        AgentDocument parent,
         string path) {
 
-        var context = Android.App.Application.Context;
-        List<Document> docs = [];
-        Dictionary<string, int> seen = [];   // names within THIS directory
+        if (parent.Document is null)
+            return;
+
+        List<AgentDocument> children = [];
+        List<(AgentDocument Doc, string Path)> subDirectories = [];
+        Dictionary<string, int> namesSeen = [];
 
         try {
 
-            foreach (DocumentFile child in parent.ListFiles()) {
+            Uri treeUri = parent.Directory;
+            string parentDocId = DocumentsContract.GetDocumentId(parent.Document)!;
+            Uri? childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, parentDocId);
 
-                string name = Unique(seen, child.Uri?.GetFileName(context) ?? "Unknown");
+            if (childrenUri is not null) {
 
-                var (isDir, result) = GetDirectoryStatus(context.ContentResolver!, child.Uri!);
+                using var cursor = resolver.Query(childrenUri, Projection, null, null, null);
 
-                DirectoryStatus status = isDir switch {
-                    true => DirectoryStatus.True,
-                    false => DirectoryStatus.False,
-                    null => DirectoryStatus.Unknown
-                };
+                if (cursor is not null) {
 
-                string childPath = path + name + (isDir == true ? Sep : "");
-                Document doc = new(name, child, status, result);
+                    int idCol = cursor.GetColumnIndexOrThrow(Projection[0]);
+                    int nameCol = cursor.GetColumnIndexOrThrow(Projection[1]);
+                    int mimeCol = cursor.GetColumnIndexOrThrow(Projection[2]);
 
-                docs.Add(doc);
-                Parent.DocumentPaths[childPath] = doc;   // indexer: never throws on a duplicate
+                    while (cursor.MoveToNext()) {
 
-                if (isDir == true)
-                    RecurseDirectories(child, childPath);
+                        string id = cursor.GetString(idCol) ?? string.Empty;
+                        string name = cursor.GetString(nameCol) ?? "Unknown Name";
+                        string? mime = cursor.GetString(mimeCol);
+                        string[] type_ext = ["Unknown Type", "Unknown Ext"];
+
+                        if (mime is not null && mime.Split('/') is { Length: 2 } split)
+                            type_ext = split;
+
+                        bool isDirectory = mime is DocumentsContract.Document.MimeTypeDir;
+                        Uri? childUri = DocumentsContract.BuildDocumentUriUsingTree(treeUri, id);
+
+                        string newName = name;
+                        int count = 0;
+
+                        if (namesSeen.TryGetValue(name, out count)) {
+
+                            count++;
+                            newName = name + $"({count})";
+                        }
+
+                        namesSeen[name] = count;
+
+                        string childPath = path + newName + (isDirectory ? Sep : "");
+
+                        AgentDocument child = new(
+                            Guid.NewGuid(),
+                            treeUri,
+                            childUri,
+                            name,
+                            type_ext[0],
+                            type_ext[1],
+                            childPath);
+
+                        Parent.DocumentPaths[childPath] = child;
+                        children.Add(child);
+
+                        if (isDirectory && childUri is not null)
+                            subDirectories.Add((child, childPath));
+                    }
+                }
             }
         }
         catch (System.Exception ex) when (!IsAbort(ex)) {
 
-            // ListFiles (or something unexpected) failed for THIS directory. Record that
-            // inside it without registering a path, since this entry is not a real child.
-            docs.Add(new Document("(listing incomplete)", null, DirectoryStatus.Unknown, GetToolResult(ex)));
+            // This directory could not be listed; whatever was read before the failure is kept.
+            System.Diagnostics.Debug.WriteLine($"Listing failed for {path}: {ex}");
         }
         finally {
 
-            // Runs on success, on handled errors, and while an abort unwinds,
-            // so the partial listing is always kept.
-            Parent.Documents[parent] = docs;
+            // Runs on success, handled errors, and while an abort unwinds, so a partial listing is kept.
+            Parent.ChildrenDocuments[parent.Id] = children;
         }
+
+        // Recurse only after the cursor is closed, so open cursors don't stack with depth.
+        foreach (var (doc, docPath) in subDirectories)
+            RecurseDirectories(context, resolver, doc, docPath);
     }
 
     private static ToolResult GetToolResult(System.Exception ex) {

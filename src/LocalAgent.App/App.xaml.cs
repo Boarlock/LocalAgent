@@ -33,14 +33,6 @@ public partial class App : Application {
         Loader.ModelPath = ModelPath;
     }
 
-    public void BeginNewTask() {
-
-        // Get user prompt before this
-        Tasks.Add(new(this));
-
-        // Do other stuff here, get user prompt
-    }
-
 	protected override Window CreateWindow(IActivationState? activationState)
         => new(new AppShell());
 }

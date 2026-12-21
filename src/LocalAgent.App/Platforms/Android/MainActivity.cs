@@ -26,9 +26,10 @@ public class MainActivity : MauiAppCompatActivity {
         intent.AddFlags(
             ActivityFlags.GrantReadUriPermission |
             ActivityFlags.GrantWriteUriPermission |
-            ActivityFlags.GrantPersistableUriPermission);
+            ActivityFlags.GrantPersistableUriPermission |
+            ActivityFlags.GrantPrefixUriPermission);
 
-        StartActivityForResult(intent, 100);
+        StartActivityForResult(intent, 1001);
     }
 
     public void RevokePermissions(params Uri[] uris) {
@@ -40,7 +41,8 @@ public class MainActivity : MauiAppCompatActivity {
                 ContentResolver!.ReleasePersistableUriPermission(
                     uri,
                     ActivityFlags.GrantReadUriPermission |
-                    ActivityFlags.GrantWriteUriPermission);
+                    ActivityFlags.GrantWriteUriPermission |
+                    ActivityFlags.GrantPrefixUriPermission);
             }
             catch (SecurityException ex) {
 
@@ -56,15 +58,13 @@ public class MainActivity : MauiAppCompatActivity {
 
         base.OnActivityResult(requestCode, resultCode, data);
 
-        if (requestCode != 100)
+        if (requestCode != 1001)
             return;
 
         if (resultCode != Result.Ok ||
-            data?.Data is not Uri uri) {
-
+            data?.Data is not Uri uri) 
             return;
-        }
-
+        
         var flags = data.Flags &
             (ActivityFlags.GrantReadUriPermission |
             ActivityFlags.GrantWriteUriPermission);

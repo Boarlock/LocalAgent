@@ -21,9 +21,9 @@ public sealed class AgentTask {
     public Dictionary<EnumKey, State> States { get; } = [];
     public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
 
-    public List<Document> RootResults { get; } = []; // Shows whether the root dir was able to be accessed at all
-    public Dictionary<DocumentFile, List<Document>> Documents { get; } = []; // Main document heirarchy
-    public Dictionary<string, Document> DocumentPaths { get; } = []; // Used for tool calls
+    public List<AgentDocument> RootDocuments { get; } = []; // Shows whether the root dir was able to be accessed at all
+    public Dictionary<Guid, List<AgentDocument>> ChildrenDocuments { get; } = []; // Main document heirarchy
+    public Dictionary<string, AgentDocument> DocumentPaths { get; } = []; // Used for tool calls
 
     /* Indicates whether document enumeration has populated the cache.
        Partial results are valid and remain usable if enumeration fails or is cancelled.
@@ -44,7 +44,7 @@ public sealed class AgentTask {
         // Planning
         (State planning, EnumKey planningKey) = AddState(StatesEnum.Planning);
         AddSubState(planning, planningKey, Cycle.Idle);
-        (SubState planningAssemblingPrompt, SubstateKey _) = AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
+        AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
         AddSubState(planning, planningKey, Cycle.Generating);
         AddSubState(planning, planningKey, Cycle.Parsing);
 
@@ -83,14 +83,6 @@ public sealed class AgentTask {
         AddState(StatesEnum.Done);
         AddState(StatesEnum.Cancelled);
         AddState(StatesEnum.Failed);
-
-        planningAssemblingPrompt.OnEnter += () => {
-
-            CacheDocuments();
-        };
-
-        Machine.StartState(StatesEnum.Planning);
-        planning.StartState(Cycle.Idle);
     }
 
     private (State, EnumKey) AddState(StatesEnum stateEnum) {
@@ -138,7 +130,7 @@ public sealed class AgentTask {
             full.AppendLine("INCOMPLETE: this listing was cut short (cancelled or out of memory). " +
                           "Folders and files may be missing. Do not assume anything absent from it does not exist.\n");
 
-        foreach (Document root in RootResults) {
+        foreach (AgentDocument root in RootDocuments) {
 
             full.AppendLine($"ROOT: {root.Name}/");
             full.AppendLine($"STATUS: {root.Result}");
@@ -176,7 +168,7 @@ public sealed class AgentTask {
         DocumentFile directory,
         string prefix = "") {
 
-        if (!Documents.TryGetValue(directory, out var contents))
+        if (!ChildrenDocuments.TryGetValue(directory, out var contents))
             return (0, 0, 0);
 
         int dirs = 0;
@@ -185,7 +177,7 @@ public sealed class AgentTask {
 
         for (int i = 0; i < contents.Count; i++) {
 
-            Document document = contents[i];
+            AgentDocument document = contents[i];
             bool isLast = i == contents.Count - 1;
 
             string connector = isLast ? "└── " : "├── ";
