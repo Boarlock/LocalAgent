@@ -35,6 +35,7 @@ public partial class MainPage : ContentPage {
 	}
 
     public async void OnLoadModel(object? sender, EventArgs e) {
+
         if (IsLoading)
             return;
 
@@ -47,6 +48,12 @@ public partial class MainPage : ContentPage {
             _loader = new ModelLoader();
             await _loader.LoadModel();
             Status = _loader.IsLoaded ? "Loaded successfully" : "Model load failed.";
+
+            // Load system prompt
+            using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
+            using StreamReader reader = new(stream);
+            App app = (App)Application.Current!;
+            app.Prompts.InitSystemPrompt(await reader.ReadToEndAsync());
         }
         catch (Exception ex) {
 

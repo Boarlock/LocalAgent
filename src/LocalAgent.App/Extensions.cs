@@ -1,10 +1,11 @@
 using Android.Content;
 using Android.Provider;
-using Uri = Android.Net.Uri;
+using LocalAgent.StateMachine;
 
 namespace LocalAgent.App;
 
 public static class UriExtensions {
+
     public static string? GetFileName(this Uri uri, Context context) {
 
         try {
@@ -39,5 +40,19 @@ public static class UriExtensions {
         }
 
         return null;
+    }
+}
+
+public static class StateMachineExtensions {
+
+    public static (State?, SubState?) GetActiveStates(this Machine machine) {
+
+        State? state;
+        SubState? sub;
+
+        state = machine.CurrentState;
+        sub = state?.CurrentState;
+
+        return (state, sub);
     }
 }

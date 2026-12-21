@@ -3,7 +3,6 @@ using Android.Content;
 using Android.Content.PM;
 using System.Security;
 using System.Diagnostics;
-using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 

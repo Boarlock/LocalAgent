@@ -2,7 +2,6 @@ using Android.Content;
 using Android.Provider;
 using AndroidX.DocumentFile.Provider;
 using LocalAgent.Core;
-using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
@@ -12,9 +11,9 @@ public record Document(
     DirectoryStatus IsDirectory,
     ToolResult Result);
 
-public sealed class TaskDocumentCacher(Task parent) {
+public sealed class AgentTaskDocumentCacher(AgentTask parent) {
 
-    private readonly Task Parent = parent;
+    private readonly AgentTask Parent = parent;
     private const string Sep = "/";   // was "\\"; models expect '/'
 
     // OOM and cancellation abort the whole walk. They are never recorded as a

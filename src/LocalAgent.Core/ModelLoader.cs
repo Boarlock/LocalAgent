@@ -35,6 +35,8 @@ public sealed class ModelLoader : IDisposable {
         _context = _weights.CreateContext(parameters);
     }
 
+    // special defaults to true, control tokens are counted as
+    // controls and not data i.e <|im_start|>system is not text
     public int CountTokens(string text, bool special = true) {
 
         if (_weights is null)

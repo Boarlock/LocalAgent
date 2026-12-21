@@ -1,27 +1,5 @@
-using System.Runtime.CompilerServices;
 
 namespace LocalAgent.StateMachine;
-
-public readonly record struct EnumKey(
-    RuntimeTypeHandle TypeHandle, 
-    ulong Value) {
-
-    public static EnumKey Create<TEnum>(TEnum value) 
-        where TEnum : struct, Enum {
-
-        // Unsafe.As converts the enum to its underlying integral type with zero boxing
-        ulong rawValue = Unsafe.SizeOf<TEnum>() switch {
-
-            1 => Unsafe.As<TEnum, byte>(ref value),
-            2 => Unsafe.As<TEnum, ushort>(ref value),
-            4 => Unsafe.As<TEnum, uint>(ref value),
-            8 => Unsafe.As<TEnum, ulong>(ref value),
-            _ => throw new NotSupportedException()
-        };
-
-        return new EnumKey(typeof(TEnum).TypeHandle, rawValue);
-    }
-}
 
 public abstract class StateNode<TChild> where TChild : State {
 
@@ -29,14 +7,16 @@ public abstract class StateNode<TChild> where TChild : State {
 
     public TChild? CurrentState { get; private protected set; }
 
-    private protected readonly Dictionary<EnumKey, TChild> states = new();
+    private protected readonly Dictionary<EnumKey, TChild> states = [];
 
     private protected record struct TransitionRequest(TChild Next, BaseContext? Context);
     private protected readonly Queue<TransitionRequest> transitionQueue = new();
     internal int lifecycleDepth = 0;
 
-    private protected virtual bool IsEnabled => true;
-    private protected virtual bool PropagatesUpdate => true;
+    private protected virtual bool IsEnabled
+        => true;
+    private protected virtual bool PropagatesUpdate
+        => true;
 
     private protected virtual void RaiseUpdate(BaseContext? data, bool independent) { }
     private protected virtual bool CheckNonMatch(TChild next) => false; 
@@ -52,6 +32,7 @@ public abstract class StateNode<TChild> where TChild : State {
         if (!states.TryAdd(enumKey, state))
             throw new InvalidOperationException("Invalid Operation: Cannot create new substate when it already exists in this context.");
 
+        state.Key = enumKey;
         return state;
     }
 

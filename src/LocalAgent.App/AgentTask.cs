@@ -1,24 +1,22 @@
 using AndroidX.DocumentFile.Provider;
 using LocalAgent.Core;
 using LocalAgent.StateMachine;
-using Microsoft.Extensions.Primitives;
 using System.Diagnostics;
 using System.Text;
-using Machine = LocalAgent.StateMachine.StateMachine;
 
 namespace LocalAgent.App;
 
 public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
-public sealed class Task {
+public sealed class AgentTask {
 
     public App App { get; }
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
     public Machine Machine { get; } = new(); // one StateMachine instance per task
 
-    public TaskDocumentCacher Cacher { get; }
-    public TaskDocumentCacher Tools { get; }
+    public AgentTaskDocumentCacher Cacher { get; }
+    public AgentTaskTools Tools { get; }
 
     public Dictionary<EnumKey, State> States { get; } = [];
     public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
@@ -37,7 +35,7 @@ public sealed class Task {
     public string FullDocumentTree { get; private set; } = "";
     public string RedactedDocumentTree { get; private set; } = "";
 
-    public Task(App app) {
+    public AgentTask(App app) {
 
         App = app;
         Cacher = new(this);
@@ -46,7 +44,7 @@ public sealed class Task {
         // Planning
         (State planning, EnumKey planningKey) = AddState(StatesEnum.Planning);
         AddSubState(planning, planningKey, Cycle.Idle);
-        (SubState planningAssemblingPrompt, SubstateKey planningAssemblingPromptKey) = AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
+        (SubState planningAssemblingPrompt, SubstateKey _) = AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
         AddSubState(planning, planningKey, Cycle.Generating);
         AddSubState(planning, planningKey, Cycle.Parsing);
 
@@ -92,7 +90,7 @@ public sealed class Task {
         };
 
         Machine.StartState(StatesEnum.Planning);
-        planningAssemblingPrompt.StartState(Cycle.Idle);
+        planning.StartState(Cycle.Idle);
     }
 
     private (State, EnumKey) AddState(StatesEnum stateEnum) {
@@ -111,7 +109,7 @@ public sealed class Task {
 
         SubState sub = parent.CreateState(subEnum);
         SubstateKey subKey = new(EnumKey.Create(subEnum), parentKey);
-        SubStates.Add(subKey, parent.CreateState(subEnum));
+        SubStates.Add(subKey, sub);
         return (sub, subKey);
     }
 
@@ -124,7 +122,7 @@ public sealed class Task {
 
             Cacher.CacheEnumeratedDirectories();
         }
-        catch (System.Exception ex) when (TaskDocumentCacher.IsAbort(ex)) {
+        catch (System.Exception ex) when (AgentTaskDocumentCacher.IsAbort(ex)) {
 
             CacheIncomplete = true;
             Debug.WriteLine($"Document caching aborted: {ex}");

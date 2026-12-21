@@ -1,11 +1,11 @@
 using LocalAgent.Core;
-using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
 public partial class App : Application {
 
     public ModelLoader Loader = new();
+    public ModelPrompts Prompts = new();
 
     public string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
     public string ModelPath { get; }
@@ -13,7 +13,7 @@ public partial class App : Application {
     public DirectoryInfo? ModelsDir { get; }
     public DirectoryInfo? TempDir { get; }
 
-    public List<Task> Tasks { get; } = [];
+    public List<AgentTask> Tasks { get; } = [];
 
     public static Uri[] PersistedUris
         => [ .. Android.App.Application.Context

@@ -2,8 +2,9 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace LocalAgent.StateMachine;
 
-public class State : StateNode<SubState>
-{
+public class State : StateNode<SubState> {
+
+    public EnumKey Key { get; internal set; }
     public bool Enabled { get; private set; }
 
     private protected override bool IsEnabled
