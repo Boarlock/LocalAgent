@@ -9,20 +9,29 @@ public static class UriExtensions {
 
         try {
 
-            using var cursor = context.ContentResolver?.Query(
-                uri,
-                [IOpenableColumns.DisplayName],
-                null,
-                null,
-                null);
+            // 1. Handle content:// URIs (Storage Access Framework, FileProvider, MediaStore)
+            if (uri.Scheme == ContentResolver.SchemeContent) {
 
-            if (cursor != null && cursor.MoveToFirst()) {
+                using var cursor = context.ContentResolver?.Query(
+                    uri,
+                    [IOpenableColumns.DisplayName],
+                    null,
+                    null,
+                    null);
 
-                int index = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
+                if (cursor != null && cursor.MoveToFirst()) {
 
-                if (index != -1 && !cursor.IsNull(index))
-                    return cursor.GetString(index);
+                    int index = cursor.GetColumnIndex(IOpenableColumns.DisplayName);
+
+                    if (index != -1 && !cursor.IsNull(index))
+                        return cursor.GetString(index);
+                }
             }
+
+            // 2. Fallback for file:// URIs or if the query returns null
+            return !string.IsNullOrEmpty(uri.Path)
+                ? Path.GetFileName(uri.Path)
+                : null;
         }
         catch (System.Exception) {
 

@@ -1,9 +1,9 @@
 using AndroidX.DocumentFile.Provider;
 using LocalAgent.Core;
 using LocalAgent.StateMachine;
+using System.Diagnostics;
 using System.Text;
 using Machine = LocalAgent.StateMachine.StateMachine;
-using Uri = Android.Net.Uri;
 
 namespace LocalAgent.App;
 
@@ -21,7 +21,13 @@ public class TaskState {
 
     public List<Document> RootResults { get; } = []; // Shows whether the root dir was able to be accessed at all
     public Dictionary<DocumentFile, List<Document>> Documents { get; } = []; // Main document heirarchy
-    public bool CachedDocs { get; set; } // Simply shows if docs have been cached
+    public Dictionary<string, Document> DocumentPaths { get; } = []; // Used for tool calls
+
+    /* Indicates whether document enumeration has populated the cache.
+       Partial results are valid and remain usable if enumeration fails or is cancelled.
+       Individual Document.Result values describe entry-level failures.
+       CachedDocs does not indicate that enumeration completed successfully. */
+    public bool CachedDocs { get; private set; }
 
     public string DocumentTree { get; private set; } = "";
 
@@ -90,20 +96,41 @@ public class TaskState {
 
     public void CacheDocuments() {
 
-        Tools.CacheEnumeratedDirectories();
+        try {
+
+            CachedDocs = false;
+            Tools.CacheEnumeratedDirectories();
+        }
+        catch (System.OutOfMemoryException ex) {
+
+            Debug.WriteLine($"Out Of Memory, {ex}");
+        }
+        catch (System.OperationCanceledException ex) {
+
+            Debug.WriteLine($"Operation Cancelled, {ex}");
+        }
+        catch (Android.OS.OperationCanceledException ex) {
+
+            Debug.WriteLine($"Operation Cancelled, {ex}");
+        }
+
+        CachedDocs = true;
 
         StringBuilder sb = new();
 
         foreach (Document root in RootResults) {
 
             sb.AppendLine($"ROOT: {root.Name}/");
-            sb.AppendLine($"STATUS: {root.Result}/");
-            sb.AppendLine();
+            sb.AppendLine($"STATUS: {root.Result}");
 
-            if (root.Result is not ToolResult.Ok || root.Directory is null)
+            if (root.Result is not ToolResult.Ok || root.Directory is null) {
+
+                sb.AppendLine();
+                sb.AppendLine("END-ROOT");
+                sb.AppendLine();
                 continue;
+            }
 
-            sb.AppendLine($"{root.Name}/");
             EnumerateCachedDirectories(sb, root.Directory!);
             sb.AppendLine();
             sb.AppendLine("END-ROOT");
@@ -131,7 +158,7 @@ public class TaskState {
 
             if (document.Result is not ToolResult.Ok) {
 
-                sb.AppendLine($"{prefix}{connector}[ERROR: {document.Result}]");
+                sb.AppendLine($"{prefix}{connector}[ERROR: {document.Result}] {document.Name}");
                 continue;
             }
 
