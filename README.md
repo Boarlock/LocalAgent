@@ -1,6 +1,6 @@
 # LocalAgent (Luna)
 
-![Lines of code](https://ghloc.vercel.app/Boarlock/LocalAgent?filter=.cs$)
+![Lines of code](https://img.shields.io/endpoint?url=https%3A%2F%2Fghloc.vercel.app%2Fapi%2FBoarlock%2FLocalAgent%2Fbadge%3Ffilter%3D.cs%24)
 
 A local AI agent for Android, built with .NET MAUI and C#. The model runs entirely on the phone — no cloud, no account, your files stay yours — and acts through tool calls: reading, organizing, and managing files inside folders you explicitly grant it.
 
