@@ -17,12 +17,12 @@ public sealed class ModelPrompts {
         var (state, sub) = machine.GetActiveStates();
 
         if (state is null)
-            return string.Empty;
+            return systemPrompt;
 
         if (sub is not null &&
         promptByType.TryGetValue(new(state.Key, sub.Key), out string? exact))
-            return exact;
+            return systemPrompt + exact;
 
-        return string.Empty;
+        return systemPrompt;
     }
 }

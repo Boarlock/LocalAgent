@@ -7,7 +7,6 @@ public partial class MainPage : ContentPage {
 
     private string _status = "Not loaded";
     private bool _isLoading;
-    private ModelLoader? _loader;
 
     public string Status {
 
@@ -41,28 +40,34 @@ public partial class MainPage : ContentPage {
 
         IsLoading = true;
         Status = "Loading model…";
+        App app = (App)Application.Current!;
 
         try {
 
-            _loader?.Dispose();
-            _loader = new ModelLoader();
-            await _loader.LoadModel();
-            Status = _loader.IsLoaded ? "Loaded successfully" : "Model load failed.";
-
-            // Load system prompt
             using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
             using StreamReader reader = new(stream);
-            App app = (App)Application.Current!;
             app.Prompts.InitSystemPrompt(await reader.ReadToEndAsync());
         }
         catch (Exception ex) {
 
-            Status = $"Load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath()}";
-        }
-        finally {
-
+            Status = $"System prompt load failed: {ex.GetType().Name}: {ex.Message}";
             IsLoading = false;
+            return;
         }
+
+        try {
+
+            app.Loader.Dispose();
+            await app.Loader.LoadModel();
+        }
+        catch (Exception ex) {
+
+            Status = $"Model load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath()}";
+            IsLoading = false;
+            return;
+        }
+
+        Status = app.Loader.IsLoaded ? "Loaded successfully" : $"Model load failed: {DiagnoseModelPath()}";
     }
 
     private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) {
