@@ -9,7 +9,7 @@ public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
 public sealed class AgentTask {
 
-    private const string DirectoryType = "directory";
+    public const string DirectoryType = "directory";
 
     public App App { get; }
     public Guid Id { get; } = Guid.NewGuid();
