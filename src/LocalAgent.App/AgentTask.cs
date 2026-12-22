@@ -21,9 +21,7 @@ public sealed class AgentTask {
     public Dictionary<EnumKey, State> States { get; } = [];
     public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
 
-    public List<AgentDocument> RootDocuments { get; } = []; // Shows whether the root dir was able to be accessed at all
-    public Dictionary<Guid, List<AgentDocument>> ChildrenDocuments { get; } = []; // Main document heirarchy
-    public Dictionary<string, AgentDocument> DocumentPaths { get; } = []; // Used for tool calls
+    public AgentDocumentIndex Documents = new();
 
     /* Indicates whether document enumeration has populated the cache.
        Partial results are valid and remain usable if enumeration fails or is cancelled.
@@ -34,6 +32,8 @@ public sealed class AgentTask {
 
     public string FullDocumentTree { get; private set; } = "";
     public string RedactedDocumentTree { get; private set; } = "";
+
+    private const string DirectoryExtension = "directory";
 
     public AgentTask(App app) {
 
@@ -125,20 +125,20 @@ public sealed class AgentTask {
         StringBuilder full = new();
         StringBuilder redact = new();
 
-        // First, so it can't be cut off if you later add a size cap. (fixes 4)
         if (CacheIncomplete)
             full.AppendLine("INCOMPLETE: this listing was cut short (cancelled or out of memory). " +
                           "Folders and files may be missing. Do not assume anything absent from it does not exist.\n");
 
-        foreach (AgentDocument root in RootDocuments) {
+        foreach (AgentDocument root in Documents.Roots) {
 
+            full.AppendLine($"ID: {root.Id}");
             full.AppendLine($"ROOT: {root.Name}/");
             full.AppendLine($"STATUS: {root.Result}");
 
             redact.AppendLine($"ROOT: {root.Name}/");
             redact.AppendLine($"STATUS: {root.Result}");
 
-            if (root.Result is not ToolResult.Ok || root.Directory is null) {
+            if (root.Result is not ToolResult.Ok || root.Document is null) {
 
                 full.AppendLine();
                 full.AppendLine("END-ROOT");
@@ -146,15 +146,15 @@ public sealed class AgentTask {
                 continue;
             }
 
-            var counts = EnumerateCachedDirectories(full, root.Directory!);
+            var (Dirs, Files, Unknown) = EnumerateCachedDirectories(full, root);
             full.AppendLine();
             full.AppendLine("END-ROOT");
             full.AppendLine();
 
-            redact.AppendLine($"FOLDERS: {counts.Dirs} | FILES: {counts.Files}");
+            redact.AppendLine($"FOLDERS: {Dirs} | FILES: {Files}");
 
-            if (counts.Unknown > 0)
-                redact.AppendLine($"UNKOWN ITEMS: {counts.Unknown}");
+            if (Unknown > 0)
+                redact.AppendLine($"UNKOWN ITEMS: {Unknown}");
 
             redact.AppendLine();
         }
@@ -164,51 +164,51 @@ public sealed class AgentTask {
     }
 
     private (int Dirs, int Files, int Unknown) EnumerateCachedDirectories(
-        StringBuilder sb,
-        DocumentFile directory,
+        StringBuilder full,
+        AgentDocument parent,
         string prefix = "") {
 
-        if (!ChildrenDocuments.TryGetValue(directory, out var contents))
+        if (!Documents.ChildrenByParentId.TryGetValue(parent.Id, out var childrenIds))
             return (0, 0, 0);
 
         int dirs = 0;
         int files = 0;
         int unknown = 0;
 
-        for (int i = 0; i < contents.Count; i++) {
+        for (int i = 0; i < childrenIds.Count; i++) {
 
-            AgentDocument document = contents[i];
-            bool isLast = i == contents.Count - 1;
+            if (!Documents.DocumentById.TryGetValue(childrenIds[i], out var document))
+                continue;
+
+            bool isLast = i == childrenIds.Count - 1;
 
             string connector = isLast ? "└── " : "├── ";
             string childPrefix = prefix + (isLast ? "    " : "│   ");
+            string fileNameExt = document.Name + '.' + document.Extension;
 
             if (document.Result is not ToolResult.Ok) {
 
-                sb.AppendLine($"{prefix}{connector}[ERROR: {document.Result}] {document.Name}");
+                full.AppendLine($"{prefix}{connector}[ERROR: {document.Result}] {document.Name}");
                 unknown++;
                 continue;
             }
 
-            if (document.IsDirectory is DirectoryStatus.False) {
+            if (document.Extension is not DirectoryExtension) {
 
-                sb.AppendLine($"{prefix}{connector}[FILE] {document.Name}");
+                full.AppendLine($"{prefix}{connector}[FILE] {fileNameExt}");
                 files++;
                 continue;
             }
 
-            if (document.IsDirectory is DirectoryStatus.True) {
+            if (document.Extension is DirectoryExtension) {
 
-                sb.AppendLine($"{prefix}{connector}[DIR] {document.Name}/");
+                full.AppendLine($"{prefix}{connector}[DIR] {document.Name}/");
                 dirs++;
 
-                if (document.Directory is not null) {
-
-                    var counts = EnumerateCachedDirectories(sb, document.Directory, childPrefix);
-                    unknown += counts.Unknown;
-                    files += counts.Files;
-                    dirs += counts.Dirs;
-                }
+                var counts = EnumerateCachedDirectories(full, document, childPrefix);
+                unknown += counts.Unknown;
+                files += counts.Files;
+                dirs += counts.Dirs;
             }
         }
 
