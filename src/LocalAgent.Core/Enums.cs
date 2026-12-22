@@ -34,26 +34,15 @@ public enum SubStatesEnum {
     ApplyingTable,
 }
 
-public enum CacheResult {
-
-    Ok,
-    PermissionDenied,
-    InvalidURI,
-    Cancelled,
-    DatabaseFailure,
-    RemoteFailure,
-    OutOfMemory,
-    GeneralFailure
-}
-
-public enum ToolResult {
+public enum OperationResult {
 
     Ok,
 
-    // Call itself was bad (caught in ValidatingCall, before anything runs)
+    // Validation & bad calls (before anything runs)
     UnknownTool,            // tool name not in the allowed set
     InvalidArguments,       // missing / wrong-typed / malformed args
     InvalidName,            // illegal characters or empty name for create / rename
+    InvalidURI,             // malformed or unsupported URI
     PathNotFound,           // path not in the cached index (also covers "never granted")
     PathNotAllowed,         // PathGuard rejected it (outside grants, traversal like "..")
     AmbiguousPath,          // matched more than one entry (e.g. dropped "(1)")
@@ -72,15 +61,14 @@ public enum ToolResult {
     UnsupportedFormat,      // binary / image / PDF the read tool can't decode
     TooLarge,               // file over the read cap
     EncodingError,          // bytes aren't valid text in the expected encoding
-    Truncated,              // read ok, but cut to the budget (see note)
+    Truncated,              // read ok, but cut to the budget
 
-    // Access
+    // Access & provider
     PermissionDenied,       // SAF grant missing or revoked
     NotSupportedByProvider, // provider doesn't offer write / delete / move (COLUMN_FLAGS)
-    ProviderUnavailable,    // cloud or remote provider offline / not responding
-    StorageFull,
+    ProviderUnavailable,    // cloud or remote provider offline / failed / not responding
 
-    // User and run control
+    // User & run control
     UserDeclined,           // approval denied
     Cancelled,
     TimedOut,
@@ -89,8 +77,11 @@ public enum ToolResult {
     PartialSuccess,         // TABLE or multi-item: some items failed (per-item results kept)
     VerificationFailed,     // tool returned success but the Verifying check disagrees
 
-    // Environment
+    // Storage, infrastructure & environment
+    StorageFull,
+    DatabaseFailure,        // local cache / database read or write failure
     OutOfMemory,
     IoError,                // other I/O failure with no better category
     GeneralFailure
 }
+

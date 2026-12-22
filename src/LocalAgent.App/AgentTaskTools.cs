@@ -1,3 +1,4 @@
+using Java.Lang;
 using MarkItDown.CSharp;
 using LocalAgent.Core;
 using Android.Content;
@@ -5,31 +6,37 @@ using Application = Android.App.Application;
 
 namespace LocalAgent.App;
 
-public record struct FileResult(string Content, ToolResult Result);
-
 public sealed class AgentTaskTools(AgentTask parent) {
 
     private readonly AgentTask Parent = parent;
 
-    public async Task<FileResult> ReadDocument(int handleId) {
+    private string ReadFilesPath
+        => Parent.App.ReadFilesPath;
+
+    public async Task<OperationOutcome<string?>> ReadDocument(int handleId) {
 
         if (!Parent.Documents.DocumentById.TryGetValue(handleId, out var doc))
-            return new(string.Empty, ToolResult.NotFound);
+            return new(OperationResult.NotFound, null);
 
-        if (doc.Document is null)
-            return new(string.Empty, ToolResult.GeneralFailure);
+        if (doc.Result is not OperationResult.Ok)
+            return new(doc.Result, null);
 
         if (doc.Type is AgentTask.DirectoryType)
-            return new(string.Empty, ToolResult.NotAFile);
+            return new(OperationResult.NotAFile, null);
+
+        long availableMem = Runtime.GetRuntime()!.MaxMemory();
+        long usedMem = Runtime.GetRuntime()!.TotalMemory()
+            - Runtime.GetRuntime()!.FreeMemory();
+
+        if (doc.Size != 0 && doc.Size > availableMem - usedMem)
+            return new(OperationResult.TooLarge, null);
 
         ContentResolver resolver = Application.Context.ContentResolver!;
 
-        try {
+        var result = await AgentTask.GuardAsync<string?>(async () => {
 
-            using Stream? stream = resolver.OpenInputStream(doc.Document);
-
-            if (stream is null)
-                return new(string.Empty, ToolResult.GeneralFailure);
+            using Stream stream = resolver.OpenInputStream(doc.Document!)
+                ?? throw new Java.Lang.IllegalStateException("Input stream is null");
 
             using var converter = new Converter();
 
@@ -41,40 +48,30 @@ public sealed class AgentTaskTools(AgentTask parent) {
                     Extension = doc.Extension
                 });
 
-            return new(result.Markdown, ToolResult.Ok);
-        }
-        catch (System.Exception ex) {
+            return result.TextContent;
+        });
 
-            return new(string.Empty, GetToolResult(ex));
-        }
+        if (result.Value is { Length: 0 })
+            return result with { Result = OperationResult.UnsupportedFormat };
+
+        return result with { Result = await WriteDocument(doc, result.Value!, ReadFilesPath) };
     }
 
-    private static ToolResult GetToolResult(System.Exception ex) {
+    public static async Task<OperationResult> WriteDocument(
+        AgentDocument doc,
+        string text,
+        string path) {
 
-        return ex switch {
+        if (text is { Length: 0 })
+            return OperationResult.InvalidArguments;
 
-            System.Security.SecurityException =>
-                ToolResult.PermissionDenied,
+        string nameOnly = doc.Name.Replace(doc.Extension, "");
 
-            Java.Lang.SecurityException =>
-                ToolResult.PermissionDenied,
+        return await AgentTask.GuardResultAsync(async () => {
 
-            System.OperationCanceledException =>
-                ToolResult.Cancelled,
+            await File.WriteAllTextAsync(Path.Combine(path, nameOnly), text);
 
-            Android.OS.OperationCanceledException =>
-                ToolResult.Cancelled,
-
-            Android.Database.SQLException =>
-                ToolResult.IoError,
-
-            Android.OS.RemoteException =>
-                ToolResult.ProviderUnavailable,
-
-            System.OutOfMemoryException =>
-                ToolResult.OutOfMemory,
-
-            _ => ToolResult.GeneralFailure
-        };
+            return OperationResult.Ok;
+        });
     }
 }

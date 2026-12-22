@@ -2,16 +2,11 @@ using LLama;
 using LLama.Common;
 using System.Text;
 
-namespace LocalAgent.Core;
+namespace LocalAgent.App;
 
 public sealed class ModelLoader : IDisposable {
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private LLamaWeights? _weights;
-    private LLamaContext? _context;
-    private bool _disposed;
-
-    public string ModelPath = string.Empty;
+    public App App { get; }
 
     public bool IsLoaded
         => !_disposed &&
@@ -22,6 +17,20 @@ public sealed class ModelLoader : IDisposable {
         => _weights ?? throw new InvalidOperationException("Model is not loaded.");
     public LLamaContext Context
         => _context ?? throw new InvalidOperationException("Context is not created.");
+
+    public ModelLoader() {
+
+        App = (App)Application.Current!;
+    }
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private LLamaWeights? _weights;
+    private LLamaContext? _context;
+
+    private bool _disposed;
+    private string ModelPath
+        => App.ModelPath;
 
     public async Task LoadModel(
         uint contextSize = 4096,
@@ -79,7 +88,89 @@ public sealed class ModelLoader : IDisposable {
         LLamaWeights? weights = Volatile.Read(ref _weights)
             ?? throw new InvalidOperationException("Model is not loaded.");
 
-        return weights.Tokenize(text, add_bos: false, special: special, Encoding.UTF8).Length;
+        return weights.Tokenize(
+            text,
+            add_bos: false,
+            special: special,
+            Encoding.UTF8).Length;
+    }
+
+    public ReadOnlySpan<char> SpanTokens(
+        string text,
+        int tokenLimit,
+        bool special = true) {
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        ArgumentOutOfRangeException.ThrowIfNegative(tokenLimit);
+
+        LLamaWeights weights = Volatile.Read(ref _weights)
+            ?? throw new InvalidOperationException("Model is not loaded.");
+
+        ReadOnlySpan<char> span = text.AsSpan();
+
+        if (span.IsEmpty || tokenLimit == 0)
+            return span[..0];
+
+        int low = 0;
+        int high = span.Length;
+
+        while (low < high) {
+
+            int mid = low + (high - low + 1) / 2;
+
+            // Avoid splitting UTF-16 surrogate pairs.
+            if (mid < span.Length &&
+                char.IsHighSurrogate(span[mid - 1]) &&
+                char.IsLowSurrogate(span[mid])) {
+
+                mid--;
+            }
+
+            if (mid <= low) {
+                mid = low + 1;
+
+                if (mid < span.Length &&
+                    char.IsHighSurrogate(span[mid - 1]) &&
+                    char.IsLowSurrogate(span[mid])) {
+
+                    mid++;
+                }
+            }
+
+            int count = weights.Tokenize(
+                span[..mid].ToString(),
+                add_bos: false,
+                special: special,
+                Encoding.UTF8).Length;
+
+            if (count <= tokenLimit)
+                low = mid;
+            else
+                high = mid - 1;
+        }
+
+        // Verify the actual result before returning it.
+        while (low > 0) {
+
+            if (weights.Tokenize(
+                span[..low].ToString(),
+                add_bos: false,
+                special: special,
+                Encoding.UTF8).Length <= tokenLimit)
+                break;
+
+            low--;
+
+            if (low > 0 &&
+                char.IsLowSurrogate(span[low]) &&
+                char.IsHighSurrogate(span[low - 1])) {
+
+                low--;
+            }
+        }
+
+        return span[..low];
     }
 
     public void Dispose() {

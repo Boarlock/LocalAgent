@@ -1,59 +1,9 @@
 using Android.Content;
 using Android.Provider;
-using LocalAgent.Core;
 using Android.Webkit;
+using LocalAgent.Core;
 
 namespace LocalAgent.App;
-
-public record AgentDocument(
-    int Id,
-    int RootId,
-    Uri? ParentDocument, // null for roots; parent's Document URI for children
-    Uri? Document,       // this item's own document URI (null if unresolved)
-    string Name,
-    string Type,
-    string Extension,
-    string Path,
-    CacheResult Result);
-
-public sealed class AgentDocumentIndex {
-
-    public List<int> RootIds { get; } = [];
-    public Dictionary<int, AgentDocument> DocumentById { get; } = [];
-    public Dictionary<int, List<int>> ChildrenByParentId { get; } = [];
-    public Dictionary<string, int> IdByPath { get; } = [];
-    public Dictionary<int, Uri> TreeUrisByRootId { get; } = [];
-
-    public void Clear() {
-
-        RootIds.Clear();
-        DocumentById.Clear();
-        ChildrenByParentId.Clear();
-        IdByPath.Clear();
-        TreeUrisByRootId.Clear();
-    }
-
-    public IEnumerable<AgentDocument> Roots => RootIds.Select(id => DocumentById[id]);
-
-    public bool TryGetByPath(
-        string path,
-        out AgentDocument? doc) {
-
-        string bare = path.TrimEnd('/');
-
-        if ((IdByPath.TryGetValue(path, out int id) ||
-            IdByPath.TryGetValue(bare, out id) ||
-            IdByPath.TryGetValue(bare + "/", out id)) &&
-            DocumentById.TryGetValue(id, out var found)) {
-
-            doc = found;
-            return true;
-        }
-
-        doc = null;
-        return false;
-    }
-}
 
 public sealed class AgentTaskDocumentCacher(AgentTask parent) {
 
@@ -63,19 +13,18 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
         [
         DocumentsContract.Document.ColumnDocumentId,
         DocumentsContract.Document.ColumnDisplayName,
-        DocumentsContract.Document.ColumnMimeType
+        DocumentsContract.Document.ColumnMimeType,
+        DocumentsContract.Document.ColumnSize,
         ];
 
     private const string Sep = "/";
 
-    public static bool IsAbort(System.Exception ex)
-        => ex is System.OutOfMemoryException
-               or System.OperationCanceledException
-               or Android.OS.OperationCanceledException;
+    // Handed out in walk order, per task; lives on the instance
+    private int _nextId;
 
     public void CacheEnumeratedDirectories() {
 
-        int integerId = 0;
+        _nextId = 0;
         var index = Parent.Documents;
         index.Clear();
 
@@ -87,70 +36,77 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
 
         foreach (Uri treeUri in App.PersistedUris) {
 
-            integerId++;
-            index.TreeUrisByRootId[integerId] = treeUri;
+            int rootId = ++_nextId;
+            index.TreeUrisByRootId[rootId] = treeUri;
 
             string name = "Unknown Root";
             string? mime = null;
-            string rootType = "directory";
-            string rootExt = string.Empty;
-            CacheResult result = CacheResult.InvalidURI;
             Uri? rootDocUri = null;
 
-            try {
+            // The root's OWN row (not its children): name and mime type.
+            // Cancel / out-of-memory are rethrown so the whole walk stops.
+
+            OperationResult result = AgentTask.GuardResult( () => {
 
                 string treeDocId = DocumentsContract.GetTreeDocumentId(treeUri)!;
-                rootDocUri = DocumentsContract.BuildDocumentUriUsingTree(treeUri, treeDocId);
+                Uri? docUri = DocumentsContract.BuildDocumentUriUsingTree(treeUri, treeDocId);
 
-                if (rootDocUri is not null) {
+                if (docUri is null)
+                    return OperationResult.InvalidURI;
 
-                    using var cursor = resolver.Query(rootDocUri, Projection, null, null, null);
+                rootDocUri = docUri;
 
-                    if (cursor is not null && cursor.MoveToFirst()) {
+                using var cursor = resolver.Query(docUri, Projection, null, null, null);
 
-                        name = cursor.GetString(cursor.GetColumnIndexOrThrow(Projection[1])) ?? name;
-                        mime = cursor.GetString(cursor.GetColumnIndexOrThrow(Projection[2]));
+                if (cursor is null)
+                    return OperationResult.ProviderUnavailable;
 
-                        bool isDirectory = mime is DocumentsContract.Document.MimeTypeDir;
-                        (rootType, rootExt) = ResolveTypeAndExtension(name, mime, isDirectory);
-                        result = CacheResult.Ok;
-                    }
-                }
-            }
-            catch (System.Exception ex) when (!IsAbort(ex)) {
+                if (!cursor.MoveToFirst())
+                    return OperationResult.NotFound;
 
-                result = GetCacheResult(ex);
-            }
+                name = cursor.GetString(cursor.GetColumnIndexOrThrow(Projection[1])) ?? name;
+                mime = cursor.GetString(cursor.GetColumnIndexOrThrow(Projection[2]));
 
-            string uniqueName = DeduplicateName(name, rootNamesSeen);
-            string rootPath = uniqueName + Sep;
+                return OperationResult.Ok;
+            }, rethrowAbort: true);
+
+            bool resultOk = result is OperationResult.Ok;
+            bool isDirectory = resultOk && mime is DocumentsContract.Document.MimeTypeDir;
+
+            string rootType = "directory";
+            string rootExt = string.Empty;
+
+            if (resultOk)
+                (rootType, rootExt) = ResolveTypeAndExtension(name, mime, isDirectory);
+
+            string rootPath = DeduplicateName(name, rootNamesSeen) + Sep;
 
             AgentDocument root = new(
-                Id: integerId,
-                RootId: integerId,
+                Id: rootId,
+                RootId: rootId,
                 ParentDocument: null,
                 Document: rootDocUri,
                 Name: name,
                 Type: rootType,
                 Extension: rootExt,
+                Size: 0,
                 Path: rootPath,
                 Result: result);
 
-            index.RootIds.Add(integerId);
-            index.DocumentById[integerId] = root;
-            index.IdByPath[rootPath] = integerId;
+            index.RootIds.Add(rootId);
+            index.DocumentById[rootId] = root;
+            index.IdByPath[rootPath] = rootId;
 
-            if (result is CacheResult.Ok && mime is DocumentsContract.Document.MimeTypeDir)
-                RecurseDirectories(index, resolver, root, rootPath, ref integerId);
+            if (isDirectory)
+                RecurseDirectories(index, resolver, root, rootPath);
         }
     }
 
-    private static void RecurseDirectories(
+    private void RecurseDirectories(
         AgentDocumentIndex index,
         ContentResolver resolver,
         AgentDocument parent,
-        string parentPath,
-        ref int integerId) {
+        string parentPath) {
 
         if (parent.Document is null)
             return;
@@ -159,105 +115,115 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
             return;
 
         List<int> childIds = [];
-        List<(AgentDocument Doc, string Path)> subDirectories = [];
+        List<AgentDocument> subDirectories = [];
         Dictionary<string, int> namesSeen = [];
-        CacheResult listResult = CacheResult.InvalidURI;
+        OperationResult listResult = OperationResult.GeneralFailure;
 
         try {
 
-            string parentDocId = DocumentsContract.GetDocumentId(parent.Document)!;
-            Uri? childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, parentDocId);
+            listResult = AgentTask.GuardResult(() => {
 
-            if (childrenUri is not null) {
+                string parentDocId = DocumentsContract.GetDocumentId(parent.Document)!;
+                Uri? childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, parentDocId);
+
+                if (childrenUri is null)
+                    return OperationResult.InvalidURI;
 
                 using var cursor = resolver.Query(childrenUri, Projection, null, null, null);
 
-                if (cursor is not null) {
+                if (cursor is null)
+                    return OperationResult.ProviderUnavailable;
 
-                    int idCol = cursor.GetColumnIndexOrThrow(Projection[0]);
-                    int nameCol = cursor.GetColumnIndexOrThrow(Projection[1]);
-                    int mimeCol = cursor.GetColumnIndexOrThrow(Projection[2]);
+                int idCol = cursor.GetColumnIndexOrThrow(Projection[0]);
+                int nameCol = cursor.GetColumnIndexOrThrow(Projection[1]);
+                int mimeCol = cursor.GetColumnIndexOrThrow(Projection[2]);
+                int sizeCol = cursor.GetColumnIndexOrThrow(Projection[3]);
 
-                    while (cursor.MoveToNext()) {
+                while (cursor.MoveToNext()) {
 
-                        string id = cursor.GetString(idCol) ?? string.Empty;
-                        string name = cursor.GetString(nameCol) ?? "Unknown Name";
-                        string? mime = cursor.GetString(mimeCol);
+                    string id = cursor.GetString(idCol) ?? string.Empty;
+                    string name = cursor.GetString(nameCol) ?? "Unknown Name";
+                    string? mime = cursor.GetString(mimeCol);
+                    long size = 0;
 
-                        bool isDirectory = mime is DocumentsContract.Document.MimeTypeDir;
-                        var (docType, ext) = ResolveTypeAndExtension(name, mime, isDirectory);
+                    bool isDirectory = mime is DocumentsContract.Document.MimeTypeDir;
+                    var (docType, ext) = ResolveTypeAndExtension(name, mime, isDirectory);
 
-                        Uri? childDocUri = string.IsNullOrEmpty(id)
-                            ? null
-                            : DocumentsContract.BuildDocumentUriUsingTree(treeUri, id);
+                    if (!isDirectory)
+                        size = Math.Max(0, cursor.GetLong(sizeCol));
 
-                        CacheResult childResult = childDocUri is null ? CacheResult.InvalidURI : CacheResult.Ok;
+                    Uri? childDocUri = string.IsNullOrEmpty(id)
+                        ? null
+                        : DocumentsContract.BuildDocumentUriUsingTree(treeUri, id);
 
-                        string uniqueName = DeduplicateName(name, namesSeen);
-                        string childPath = parentPath + uniqueName + (isDirectory ? Sep : string.Empty);
+                    OperationResult childResult = childrenUri is null
+                        ? OperationResult.InvalidURI
+                        : OperationResult.Ok;
 
-                        integerId++;
-                        AgentDocument child = new(
-                            Id: integerId,
-                            RootId: parent.RootId,
-                            ParentDocument: parent.Document,
-                            Document: childDocUri,
-                            Name: name,
-                            Type: docType,
-                            Extension: ext,
-                            Path: childPath,
-                            Result: childResult);
+                    string uniqueName = DeduplicateName(name, namesSeen);
+                    string childPath = parentPath + uniqueName + (isDirectory
+                        ? Sep
+                        : string.Empty);
 
-                        index.DocumentById[integerId] = child;
-                        index.IdByPath[childPath] = integerId;
-                        childIds.Add(integerId);
+                    int childId = ++_nextId;
+                    AgentDocument child = new(
+                        Id: childId,
+                        RootId: parent.RootId,
+                        ParentDocument: parent.Document,
+                        Document: childDocUri,
+                        Name: name,
+                        Type: docType,
+                        Size: size,
+                        Extension: ext,
+                        Path: childPath,
+                        Result: childResult);
 
-                        if (isDirectory && childResult is CacheResult.Ok)
-                            subDirectories.Add((child, childPath));
-                    }
+                    index.DocumentById[childId] = child;
+                    index.IdByPath[childPath] = childId;
+                    childIds.Add(childId);
 
-                    listResult = CacheResult.Ok;
+                    if (isDirectory && childResult is OperationResult.Ok)
+                        subDirectories.Add(child);
                 }
-            }
-        }
-        catch (System.Exception ex) when (IsAbort(ex)) {
 
-            listResult = GetCacheResult(ex);   // marker says Cancelled / OutOfMemory
+                return OperationResult.Ok;
+            }, rethrowAbort: true);
+        }
+        catch (System.Exception ex) when (AgentTask.IsAbort(ex)) {
+
+            // Marker (below) says Cancelled / OutOfMemory, then the abort keeps unwinding.
+            listResult = AgentTask.GetOperationResult(ex);
             throw;
-        }
-        catch (System.Exception ex) when (!IsAbort(ex)) {
-
-            // This directory could not be listed (fully); whatever was read before the failure is kept.
-            listResult = GetCacheResult(ex);
-            System.Diagnostics.Debug.WriteLine($"Listing failed for {parentPath}: {ex}");
         }
         finally {
 
             // Runs on success, handled errors, and while an abort unwinds, so a partial listing is kept.
-            if (listResult is not CacheResult.Ok) {
+            // The marker is deliberately NOT registered in IdByPath since it is not a real child.
+            if (listResult is not OperationResult.Ok) {
 
-                integerId++;
+                int markerId = ++_nextId;
                 AgentDocument marker = new(
-                    Id: integerId,
+                    Id: markerId,
                     RootId: parent.RootId,
                     ParentDocument: parent.Document,
                     Document: null,
                     Name: "(listing incomplete)",
                     Type: "error",
+                    Size: 0,
                     Extension: string.Empty,
                     Path: parentPath,
                     Result: listResult);
 
-                index.DocumentById[integerId] = marker;
-                childIds.Add(integerId);
+                index.DocumentById[markerId] = marker;
+                childIds.Add(markerId);
             }
 
             index.ChildrenByParentId[parent.Id] = childIds;
         }
 
         // Recurse only after the cursor is closed, so open cursors don't stack with depth.
-        foreach (var (doc, docPath) in subDirectories)
-            RecurseDirectories(index, resolver, doc, docPath, ref integerId);
+        foreach (AgentDocument doc in subDirectories)
+            RecurseDirectories(index, resolver, doc, doc.Path);
     }
 
     private static string DeduplicateName(
@@ -282,38 +248,6 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
         seen[name] = count;
         seen[candidate] = 0;
         return candidate;
-    }
-
-    private static CacheResult GetCacheResult(System.Exception ex) {
-
-        return ex switch {
-
-            System.Security.SecurityException =>
-                CacheResult.PermissionDenied,
-
-            Java.Lang.SecurityException =>
-                CacheResult.PermissionDenied,
-
-            Java.Lang.IllegalArgumentException =>
-                CacheResult.InvalidURI,
-
-            System.OperationCanceledException =>
-                CacheResult.Cancelled,
-
-            Android.OS.OperationCanceledException =>
-                CacheResult.Cancelled,
-
-            Android.Database.SQLException =>
-                CacheResult.DatabaseFailure,
-
-            Android.OS.RemoteException =>
-                CacheResult.RemoteFailure,
-
-            System.OutOfMemoryException =>
-                CacheResult.OutOfMemory,
-
-            _ => CacheResult.GeneralFailure
-        };
     }
 
     private static (string Type, string Extension) ResolveTypeAndExtension(

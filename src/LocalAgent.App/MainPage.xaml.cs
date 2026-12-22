@@ -1,13 +1,12 @@
-using LocalAgent.Core;
 using System.Runtime.CompilerServices;
 
 namespace LocalAgent.App;
 
 public partial class MainPage : ContentPage {
 
-    private string _status = "Not loaded";
-    private bool _isLoading;
+    public App App { get; }
 
+    public bool IsNotLoading => !IsLoading;
     public string Status {
 
         get => _status;
@@ -24,14 +23,18 @@ public partial class MainPage : ContentPage {
         }
     }
 
-    public bool IsNotLoading => !IsLoading;
+    private string ModelPath
+        => App.ModelPath;
+    private string _status = "Not loaded";
+    private bool _isLoading;
 
 	public MainPage() {
 
 		InitializeComponent();
 
         BindingContext = this;
-	}
+        App = (App)Application.Current!;
+    }
 
     public async void OnLoadModel(object? sender, EventArgs e) {
 
@@ -40,13 +43,13 @@ public partial class MainPage : ContentPage {
 
         IsLoading = true;
         Status = "Loading model…";
-        App app = (App)Application.Current!;
+        
 
         try {
 
             using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
             using StreamReader reader = new(stream);
-            app.Prompts.SetSystemPrompt(await reader.ReadToEndAsync());
+            App.Prompts.SetSystemPrompt(await reader.ReadToEndAsync());
         }
         catch (Exception ex) {
 
@@ -57,8 +60,8 @@ public partial class MainPage : ContentPage {
 
         try {
 
-            app.Loader.Dispose();
-            await app.Loader.LoadModel();
+            App.Loader.Dispose();
+            await App.Loader.LoadModel();
         }
         catch (Exception ex) {
 
@@ -67,7 +70,7 @@ public partial class MainPage : ContentPage {
             return;
         }
 
-        Status = app.Loader.IsLoaded ? "Loaded successfully" : $"Model load failed: {DiagnoseModelPath()}";
+        Status = App.Loader.IsLoaded ? "Loaded successfully" : $"Model load failed: {DiagnoseModelPath()}";
     }
 
     private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) {
@@ -80,17 +83,15 @@ public partial class MainPage : ContentPage {
         return true;
     }
 
-    private static string DiagnoseModelPath() {
+    private string DiagnoseModelPath() {
 
-        var app = (App)Microsoft.Maui.Controls.Application.Current!;
-        var path = app.ModelPath;
-        var dir = Path.GetDirectoryName(path);
+        var dir = Path.GetDirectoryName(ModelPath);
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"Path: {path}");
-        sb.AppendLine($"Exists: {File.Exists(path)}");
+        sb.AppendLine($"Path: {ModelPath}");
+        sb.AppendLine($"Exists: {File.Exists(ModelPath)}");
 
-        if (File.Exists(path))
-            sb.AppendLine($"Size: {new FileInfo(path).Length:N0}");
+        if (File.Exists(ModelPath))
+            sb.AppendLine($"Size: {new FileInfo(ModelPath).Length:N0}");
 
         sb.AppendLine($"Dir exists: {Directory.Exists(dir)}");
 
