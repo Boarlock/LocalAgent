@@ -35,9 +35,16 @@ public sealed class AgentDocumentIndex {
 
     public IEnumerable<AgentDocument> Roots => RootIds.Select(id => DocumentById[id]);
 
-    public bool TryGetByPath(string path, out AgentDocument? doc) {
+    public bool TryGetByPath(
+        string path,
+        out AgentDocument? doc) {
 
-        if (IdByPath.TryGetValue(path, out Guid id) && DocumentById.TryGetValue(id, out var found)) {
+        string bare = path.TrimEnd('/');
+
+        if ((IdByPath.TryGetValue(path, out Guid id) ||
+            IdByPath.TryGetValue(bare, out id) ||
+            IdByPath.TryGetValue(bare + "/", out id)) &&
+            DocumentById.TryGetValue(id, out var found)) {
 
             doc = found;
             return true;
@@ -211,6 +218,11 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
                 }
             }
         }
+        catch (System.Exception ex) when (IsAbort(ex)) {
+
+            listResult = GetToolResult(ex);   // marker says Cancelled / OutOfMemory
+            throw;
+        }
         catch (System.Exception ex) when (!IsAbort(ex)) {
 
             // This directory could not be listed (fully); whatever was read before the failure is kept.
@@ -220,8 +232,6 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
         finally {
 
             // Runs on success, handled errors, and while an abort unwinds, so a partial listing is kept.
-            // A listing that did not finish gets a marker entry, which is deliberately NOT
-            // registered in DocumentPaths since it is not a real child.
             if (listResult is not ToolResult.Ok) {
 
                 Guid markerId = Guid.NewGuid();
@@ -252,15 +262,24 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
         string name,
         Dictionary<string, int> seen) {
 
-        if (seen.TryGetValue(name, out int count)) {
+        if (!seen.TryGetValue(name, out int count)) {
 
-            count++;
-            seen[name] = count;
-            return $"{name}({count})";
+            seen[name] = 0;
+            return name;
         }
 
-        seen[name] = 0;
-        return name;
+        string candidate;
+
+        do {
+
+            count++;
+            candidate = $"{name}({count})";
+
+        } while (seen.ContainsKey(candidate));
+
+        seen[name] = count;
+        seen[candidate] = 0;
+        return candidate;
     }
 
     private static ToolResult GetToolResult(System.Exception ex) {

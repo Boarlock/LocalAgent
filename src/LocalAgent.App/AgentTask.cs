@@ -33,7 +33,7 @@ public sealed class AgentTask {
     public string FullDocumentTree { get; private set; } = "";
     public string RedactedDocumentTree { get; private set; } = "";
 
-    private const string DirectoryExtension = "directory";
+    private const string DirectoryType = "directory";
 
     public AgentTask(App app) {
 
@@ -154,7 +154,7 @@ public sealed class AgentTask {
             redact.AppendLine($"FOLDERS: {Dirs} | FILES: {Files}");
 
             if (Unknown > 0)
-                redact.AppendLine($"UNKOWN ITEMS: {Unknown}");
+                redact.AppendLine($"UNKNOWN ITEMS: {Unknown}");
 
             redact.AppendLine();
         }
@@ -184,7 +184,6 @@ public sealed class AgentTask {
 
             string connector = isLast ? "└── " : "├── ";
             string childPrefix = prefix + (isLast ? "    " : "│   ");
-            string fileNameExt = document.Name + '.' + document.Extension;
 
             if (document.Result is not ToolResult.Ok) {
 
@@ -193,23 +192,20 @@ public sealed class AgentTask {
                 continue;
             }
 
-            if (document.Extension is not DirectoryExtension) {
+            if (document.Type is not DirectoryType) {
 
-                full.AppendLine($"{prefix}{connector}[FILE] {fileNameExt}");
+                full.AppendLine($"{prefix}{connector}[FILE] {document.Name}");
                 files++;
                 continue;
             }
 
-            if (document.Extension is DirectoryExtension) {
+            full.AppendLine($"{prefix}{connector}[DIR] {document.Name}/");
+            dirs++;
 
-                full.AppendLine($"{prefix}{connector}[DIR] {document.Name}/");
-                dirs++;
-
-                var counts = EnumerateCachedDirectories(full, document, childPrefix);
-                unknown += counts.Unknown;
-                files += counts.Files;
-                dirs += counts.Dirs;
-            }
+            var (Dirs, Files, Unknown) = EnumerateCachedDirectories(full, document, childPrefix);
+            unknown += Unknown;
+            files += Files;
+            dirs += Dirs;
         }
 
         return (dirs, files, unknown);
