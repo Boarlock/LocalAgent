@@ -44,9 +44,9 @@ public class MainActivity : MauiAppCompatActivity {
                     ActivityFlags.GrantWriteUriPermission |
                     ActivityFlags.GrantPrefixUriPermission);
             }
-            catch (SecurityException ex) {
+            catch (System.Exception ex) {
 
-                Debug.WriteLine("Permission has already been revoked: ", ex);
+                Debug.WriteLine($"Permission has already been revoked: {ex.Message}");
             }
         }
     }

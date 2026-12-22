@@ -60,16 +60,23 @@
 		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
 
+	<ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+		<Content Remove="$(NuGetPackageRoot)llamasharp.backend.cpu.android\*\LLamaSharpRuntimes\**\*.so" />
+	</ItemGroup>
+
 	<ItemGroup>
 		<ProjectReference Include="..\..\lib\LocalAgent.StateMachine\StateMachine.csproj" />
 		<ProjectReference Include="..\LocalAgent.Core\Core.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
+		<PackageReference Include="Markitdown.CSharp" Version="1.0.2" />
+		<PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="10.0.16" />
+		<PackageReference Include="OpenMcdf" Version="3.4.0" />
+		<PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
 		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
-    <PackageReference Include="LLamaSharp.Backend.Cpu.Android" Version="0.30.0" />
-    <PackageReference Include="Xamarin.AndroidX.DocumentFile" Version="1.1.0.4" />
+		<PackageReference Include="LLamaSharp.Backend.Cpu.Android" Version="0.30.0" />
 	</ItemGroup>
 
 </Project>

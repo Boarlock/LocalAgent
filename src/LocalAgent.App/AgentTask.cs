@@ -1,4 +1,3 @@
-using AndroidX.DocumentFile.Provider;
 using LocalAgent.Core;
 using LocalAgent.StateMachine;
 using System.Diagnostics;
@@ -9,6 +8,8 @@ namespace LocalAgent.App;
 public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
 public sealed class AgentTask {
+
+    private const string DirectoryType = "directory";
 
     public App App { get; }
     public Guid Id { get; } = Guid.NewGuid();
@@ -23,17 +24,8 @@ public sealed class AgentTask {
 
     public AgentDocumentIndex Documents = new();
 
-    /* Indicates whether document enumeration has populated the cache.
-       Partial results are valid and remain usable if enumeration fails or is cancelled.
-       Individual Document.Result values describe entry-level failures.
-       CachedDocs does not indicate that enumeration completed successfully. */
     public bool CachedDocs { get; private set; }
     public bool CacheIncomplete { get; private set; }
-
-    public string FullDocumentTree { get; private set; } = "";
-    public string RedactedDocumentTree { get; private set; } = "";
-
-    private const string DirectoryType = "directory";
 
     public AgentTask(App app) {
 
@@ -85,6 +77,68 @@ public sealed class AgentTask {
         AddState(StatesEnum.Failed);
     }
 
+    public void CacheDocuments() {
+
+        CachedDocs = false;
+        CacheIncomplete = false;
+
+        try {
+
+            Cacher.CacheEnumeratedDirectories();
+        }
+        catch (System.Exception ex) when (AgentTaskDocumentCacher.IsAbort(ex)) {
+
+            CacheIncomplete = true;
+            Debug.WriteLine($"Document caching aborted: {ex}");
+        }
+
+        CachedDocs = true;
+    }
+
+    public string GetDocumentManifest() {
+
+        StringBuilder sb = new();
+
+        sb.AppendLine(CacheIncomplete
+            ? "FILESYSTEM|incomplete"
+            : "FILESYSTEM");
+
+        foreach (AgentDocument root in Documents.Roots) {
+
+            AppendManifest(sb, root);
+        }
+
+        return sb.ToString();
+    }
+
+    private void AppendManifest(
+        StringBuilder sb,
+        AgentDocument parent) {
+
+        string type = parent.Result is not CacheResult.Ok
+            ? $"error:{parent.Result}"
+            : parent.Type is DirectoryType
+                ? "dir"
+                : "file";
+
+        sb.AppendLine($"{parent.Id}|{parent.Path}|{type}");
+
+        if (parent.Result is not CacheResult.Ok ||
+            parent.Type is not DirectoryType)
+            return;
+
+        if (!Documents.ChildrenByParentId.TryGetValue(parent.Id, out var children))
+            return;
+
+        foreach (int childId in children) {
+
+            if (!Documents.DocumentById.TryGetValue(childId, out var doc))
+                continue;
+
+            AppendManifest(sb, doc);
+        }
+    }
+
     private (State, EnumKey) AddState(StatesEnum stateEnum) {
 
         State state = Machine.CreateState(stateEnum);
@@ -103,111 +157,5 @@ public sealed class AgentTask {
         SubstateKey subKey = new(EnumKey.Create(subEnum), parentKey);
         SubStates.Add(subKey, sub);
         return (sub, subKey);
-    }
-
-    private void CacheDocuments() {
-
-        CachedDocs = false;
-        CacheIncomplete = false;
-
-        try {
-
-            Cacher.CacheEnumeratedDirectories();
-        }
-        catch (System.Exception ex) when (AgentTaskDocumentCacher.IsAbort(ex)) {
-
-            CacheIncomplete = true;
-            Debug.WriteLine($"Document caching aborted: {ex}");
-        }
-
-        CachedDocs = true;
-
-        StringBuilder full = new();
-        StringBuilder redact = new();
-
-        if (CacheIncomplete)
-            full.AppendLine("INCOMPLETE: this listing was cut short (cancelled or out of memory). " +
-                          "Folders and files may be missing. Do not assume anything absent from it does not exist.\n");
-
-        foreach (AgentDocument root in Documents.Roots) {
-
-            full.AppendLine($"ID: {root.Id}");
-            full.AppendLine($"ROOT: {root.Name}/");
-            full.AppendLine($"STATUS: {root.Result}");
-
-            redact.AppendLine($"ROOT: {root.Name}/");
-            redact.AppendLine($"STATUS: {root.Result}");
-
-            if (root.Result is not ToolResult.Ok || root.Document is null) {
-
-                full.AppendLine();
-                full.AppendLine("END-ROOT");
-                full.AppendLine();
-                continue;
-            }
-
-            var (Dirs, Files, Unknown) = EnumerateCachedDirectories(full, root);
-            full.AppendLine();
-            full.AppendLine("END-ROOT");
-            full.AppendLine();
-
-            redact.AppendLine($"FOLDERS: {Dirs} | FILES: {Files}");
-
-            if (Unknown > 0)
-                redact.AppendLine($"UNKNOWN ITEMS: {Unknown}");
-
-            redact.AppendLine();
-        }
-
-        FullDocumentTree = full.ToString();
-        RedactedDocumentTree = redact.ToString();
-    }
-
-    private (int Dirs, int Files, int Unknown) EnumerateCachedDirectories(
-        StringBuilder full,
-        AgentDocument parent,
-        string prefix = "") {
-
-        if (!Documents.ChildrenByParentId.TryGetValue(parent.Id, out var childrenIds))
-            return (0, 0, 0);
-
-        int dirs = 0;
-        int files = 0;
-        int unknown = 0;
-
-        for (int i = 0; i < childrenIds.Count; i++) {
-
-            if (!Documents.DocumentById.TryGetValue(childrenIds[i], out var document))
-                continue;
-
-            bool isLast = i == childrenIds.Count - 1;
-
-            string connector = isLast ? "└── " : "├── ";
-            string childPrefix = prefix + (isLast ? "    " : "│   ");
-
-            if (document.Result is not ToolResult.Ok) {
-
-                full.AppendLine($"{prefix}{connector}[ERROR: {document.Result}] {document.Name}");
-                unknown++;
-                continue;
-            }
-
-            if (document.Type is not DirectoryType) {
-
-                full.AppendLine($"{prefix}{connector}[FILE] {document.Name}");
-                files++;
-                continue;
-            }
-
-            full.AppendLine($"{prefix}{connector}[DIR] {document.Name}/");
-            dirs++;
-
-            var (Dirs, Files, Unknown) = EnumerateCachedDirectories(full, document, childPrefix);
-            unknown += Unknown;
-            files += Files;
-            dirs += Dirs;
-        }
-
-        return (dirs, files, unknown);
     }
 }

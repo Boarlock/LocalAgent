@@ -46,7 +46,7 @@ public partial class MainPage : ContentPage {
 
             using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
             using StreamReader reader = new(stream);
-            app.Prompts.InitSystemPrompt(await reader.ReadToEndAsync());
+            app.Prompts.SetSystemPrompt(await reader.ReadToEndAsync());
         }
         catch (Exception ex) {
 
@@ -80,7 +80,7 @@ public partial class MainPage : ContentPage {
         return true;
     }
 
-    private string DiagnoseModelPath() {
+    private static string DiagnoseModelPath() {
 
         var app = (App)Microsoft.Maui.Controls.Application.Current!;
         var path = app.ModelPath;
