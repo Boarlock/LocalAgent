@@ -75,14 +75,14 @@ public sealed class AgentTask {
         AddState(StatesEnum.Failed);
     }
 
-    public void CacheDocuments() {
+    public void CacheDocuments(bool clearRestoredEntries) {
 
         CachedDocs = false;
         CacheIncomplete = false;
 
         try {
 
-            Cacher.CacheEnumeratedDirectories();
+            Cacher.CacheEnumeratedDirectories(clearRestoredEntries);
         }
         catch (System.Exception ex) when (IsAbort(ex)) {
 

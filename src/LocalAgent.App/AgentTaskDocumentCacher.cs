@@ -21,11 +21,11 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
     // Handed out in walk order, per task; lives on the instance
     private int _nextId;
 
-    public void CacheEnumeratedDirectories() {
+    public void CacheEnumeratedDirectories(bool clearRestoredEntries) {
 
         _nextId = 0;
         var index = Parent.Documents;
-        index.Clear(clearRestoredEntries: true);
+        index.Clear(clearRestoredEntries);
 
         var context = Android.App.Application.Context;
         var resolver = context.ContentResolver

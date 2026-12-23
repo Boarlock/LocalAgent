@@ -3,7 +3,9 @@ using Android.Provider;
 using Java.Lang;
 using MarkItDown.CSharp;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using UglyToad.PdfPig.Graphics.Operations.PathPainting;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -12,6 +14,12 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
 
     private readonly AgentTask Parent = parent;
 
+    private readonly JsonSerializerOptions WriteOptions = new() {
+
+        WriteIndented = true
+    };
+
+    private readonly string RestoreJson = Path.Combine(tempDir, "restore_entries.json");
     private readonly string RestorePath = Path.Combine(tempDir, "Restore");
     private readonly string ReadFilesPath = Path.Combine(tempDir, "Read");
 
@@ -62,10 +70,10 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
         if (string.IsNullOrEmpty(result.Value))
             return result with { Result = OperationResult.UnsupportedFormat };
 
-        return result with { Result = await WriteDocument(doc, result.Value!, ReadFilesPath) };
+        return result with { Result = await WriteReadFile(doc, result.Value!, ReadFilesPath) };
     }
 
-    public OperationResult RenameFile(
+    public async Task<OperationResult> RenameFile(
         int handleId,
         string name) {
 
@@ -75,24 +83,51 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
             return check.Result;
 
         if (ValidateFileName(name) is not { } newName)
-            return OperationResult.InvalidArguments;
+            return OperationResult.InvalidName;
 
         ContentResolver resolver = Application.Context.ContentResolver!
             ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
-        return AgentTask.GuardResult(() => {
+        string newPath = doc.Path[..(doc.Path.LastIndexOf('/') + 1)] + newName;
+
+        if (Parent.Documents.IdByPath.ContainsKey(newPath))
+            return OperationResult.AlreadyExists;
+
+        return await AgentTask.GuardResultAsync(async () => {
+
+            RestoreEntry entry = new(RestoreType.Rename, doc.Path, newPath);
+            Parent.Documents.RestoreEntries.Add(entry);
+
+            var save = await SerializeRestoreEntriesAsync();
+
+            if (save is not OperationResult.Ok) {
+
+                Parent.Documents.RestoreEntries.Remove(entry);
+                return save;
+            }
 
             var renamedUri = DocumentsContract.RenameDocument(
                 resolver,
                 doc.Document!,
-                newName)
-                ?? throw new System.IO.IOException("Document rename failed");
+                newName);
 
-            string newPath = doc.Path[..(doc.Path.LastIndexOf('/') + 1)] + newName;
+            if (renamedUri is null) {
 
-            Parent.Documents.RestoreEntries.Add(new(RestoreType.Rename, doc.Path, newName));
+                Parent.Documents.RestoreEntries.Remove(entry);
+
+                // Best effort: remove the unsuccessful operation from disk too.
+                save = await SerializeRestoreEntriesAsync();
+
+                if (save is not OperationResult.Ok) 
+                    return save;
+
+                return OperationResult.IoError;
+
+            }
+
             Parent.Documents.IdByPath.Remove(doc.Path);
             Parent.Documents.IdByPath[newPath] = doc.Id;
+
             Parent.Documents.DocumentById[doc.Id] = doc with {
 
                 Name = newName,
@@ -117,20 +152,53 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
 
         var backup = await BackupFile(doc, resolver);
 
-        if (backup.Value is not { } path)
+        if (backup.Value is not { } newPath)
             return backup.Result;
 
-        return AgentTask.GuardResult(() => {
+        return await AgentTask.GuardResultAsync(async () => {
 
-            if (!DocumentsContract.DeleteDocument(resolver, doc.Document!))
-                throw new System.IO.IOException("Document delete failed");
+            RestoreEntry entry = new(RestoreType.Rename, doc.Path, newPath);
+            Parent.Documents.RestoreEntries.Add(entry);
 
-            Parent.Documents.RestoreEntries.Add(new(RestoreType.Delete, doc.Path, path));
+            var save = await SerializeRestoreEntriesAsync();
+
+            if (save is not OperationResult.Ok) {
+
+                Parent.Documents.RestoreEntries.Remove(entry);
+                return save;
+            }
+
+            if (!DocumentsContract.DeleteDocument(resolver, doc.Document!)) {
+
+                Parent.Documents.RestoreEntries.Remove(entry);
+
+                // Best effort: remove the unsuccessful operation from disk too.
+                save = await SerializeRestoreEntriesAsync();
+
+                if (save is not OperationResult.Ok)
+                    return save;
+
+                return OperationResult.IoError;
+            }
+
             Parent.Documents.IdByPath.Remove(doc.Path);
             Parent.Documents.DocumentById.Remove(doc.Id);
             return OperationResult.Ok;
         });
     }
+
+    private async Task<OperationResult> SerializeRestoreEntriesAsync()
+        => await AgentTask.GuardResultAsync(async () => {
+
+            string json = JsonSerializer.Serialize(Parent.Documents.RestoreEntries, WriteOptions);
+            string tmpPath = RestoreJson + ".tmp";
+
+            await File.WriteAllTextAsync(tmpPath, json);
+
+            File.Move(tmpPath, RestoreJson, true);
+            return OperationResult.Ok;
+        });
+    
 
     private OperationOutcome<AgentDocument?> CheckFile(int handleId) {
 
@@ -149,44 +217,38 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
 
     private async Task<OperationOutcome<string?>> BackupFile(
         AgentDocument doc,
-        ContentResolver resolver) {
+        ContentResolver resolver)
+            => await AgentTask.GuardAsync<string?>(async () => {
 
-        return await AgentTask.GuardAsync<string?>(async () => {
+                using Stream source = resolver.OpenInputStream(doc.Document!)
+                    ?? throw new System.IO.IOException("Source stream is null");
 
-            using Stream source = resolver.OpenInputStream(doc.Document!)
-                ?? throw new System.IO.IOException("Source stream is null");
+                string backupPath = Path.Combine(RestorePath, $"{Guid.NewGuid():N}.bak");
 
-            string backupPath = Path.Combine(RestorePath, $"{doc.Id}.bak");
+                await using var destination = new FileStream(
+                    backupPath,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    81920,
+                    FileOptions.Asynchronous);
 
-            await using var destination = new FileStream(
-                backupPath,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                81920,
-                FileOptions.Asynchronous);
+                await source.CopyToAsync(destination);
 
-            await source.CopyToAsync(destination);
+                return backupPath;
+            });
+    
 
-            return backupPath;
-        });
-    }
-
-    private static async Task<OperationResult> WriteDocument(
+    private static async Task<OperationResult> WriteReadFile(
         AgentDocument doc,
         string text,
-        string path) {
+        string path)
+            => await AgentTask.GuardResultAsync(async () => {
 
-        if (text is { Length: 0 })
-            return OperationResult.InvalidArguments;
-
-        return await AgentTask.GuardResultAsync(async () => {
-
-            await File.WriteAllTextAsync(Path.Combine(path, $"{doc.Id}.txt"), text);
-
-            return OperationResult.Ok;
-        });
-    }
+                await File.WriteAllTextAsync(Path.Combine(path, $"{doc.Id}.txt"), text);
+                return OperationResult.Ok;
+            });
+    
 
     private static string? ValidateFileName(string? fileName) {
 
