@@ -10,13 +10,18 @@ public sealed class AgentDocumentIndex<TUri>
     public Dictionary<string, int> IdByPath { get; } = [];
     public Dictionary<int, TUri> TreeUrisByRootId { get; } = [];
 
-    public void Clear() {
+    public List<RestoreEntry> RestoreEntries = [];
+
+    public void Clear(bool clearRestoredEntries = false) {
 
         RootIds.Clear();
         DocumentById.Clear();
         ChildrenByParentId.Clear();
         IdByPath.Clear();
         TreeUrisByRootId.Clear();
+
+        if (clearRestoredEntries)
+            RestoreEntries.Clear();
     }
 
     public IEnumerable<AgentDocument<TUri>> Roots

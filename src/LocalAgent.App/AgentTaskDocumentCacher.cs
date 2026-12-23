@@ -25,7 +25,7 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
 
         _nextId = 0;
         var index = Parent.Documents;
-        index.Clear();
+        index.Clear(clearRestoredEntries: true);
 
         var context = Android.App.Application.Context;
         var resolver = context.ContentResolver

@@ -1,6 +1,8 @@
 
 namespace LocalAgent.Core;
 
+public enum RestoreType { Rename, Delete }
+
 public enum Cycle {
 
     Idle,

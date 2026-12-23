@@ -1,9 +1,10 @@
+using Android.Content;
+using Android.Provider;
 using Java.Lang;
 using MarkItDown.CSharp;
-using Android.Content;
+using System.Text;
+using System.Text.RegularExpressions;
 using Application = Android.App.Application;
-using Android.Provider;
-using CommunityToolkit.HighPerformance.Helpers;
 
 namespace LocalAgent.App;
 
@@ -14,9 +15,11 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
     private readonly string RestorePath = Path.Combine(tempDir, "Restore");
     private readonly string ReadFilesPath = Path.Combine(tempDir, "Read");
 
-    public async Task<OperationOutcome<string?>> ReadDocument(int handleId) {
+    private static readonly Regex InvalidCharsRegex = new(@"[\\/:*?""<>|\p{Cc}]", RegexOptions.Compiled);
 
-        var check = CheckDocument(handleId);
+    public async Task<OperationOutcome<string?>> ReadFile(int handleId) {
+
+        var check = CheckFile(handleId);
 
         if (check.Value is not { } doc)
             return new(check.Result, null);
@@ -62,22 +65,20 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
         return result with { Result = await WriteDocument(doc, result.Value!, ReadFilesPath) };
     }
 
-    public async Task<OperationResult> RenameDocument(
+    public OperationResult RenameFile(
         int handleId,
-        string newName) {
+        string name) {
 
-        var check = CheckDocument(handleId);
+        var check = CheckFile(handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
 
+        if (ValidateFileName(name) is not { } newName)
+            return OperationResult.InvalidArguments;
+
         ContentResolver resolver = Application.Context.ContentResolver!
             ?? throw new InvalidOperationException("ContentResolver unavailable.");
-
-        var backup = await BackupDocument(doc, resolver);
-
-        if (backup is not OperationResult.Ok)
-            return backup;
 
         return AgentTask.GuardResult(() => {
 
@@ -85,11 +86,18 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
                 resolver,
                 doc.Document!,
                 newName)
-                ?? throw new IOException("Document rename failed");
+                ?? throw new System.IO.IOException("Document rename failed");
 
+            string newPath = doc.Path[..(doc.Path.LastIndexOf('/') + 1)] + newName;
+
+            Parent.Documents.RestoreEntries.Add(new(RestoreType.Rename, doc.Path, newName));
+            Parent.Documents.IdByPath.Remove(doc.Path);
+            Parent.Documents.IdByPath[newPath] = doc.Id;
             Parent.Documents.DocumentById[doc.Id] = doc with {
 
                 Name = newName,
+                Extension = Path.GetExtension(newName).TrimStart('.').ToLowerInvariant(),
+                Path = newPath,
                 Document = renamedUri
             };
 
@@ -97,9 +105,34 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
         });
     }
 
-    private OperationOutcome<AgentDocument?> CheckDocument(
-        int handleId,
-        bool dirType = false) {
+    public async Task<OperationResult> DeleteFile(int handleId) {
+
+        var check = CheckFile(handleId);
+
+        if (check.Value is not { } doc)
+            return check.Result;
+
+        ContentResolver resolver = Application.Context.ContentResolver!
+            ?? throw new InvalidOperationException("ContentResolver unavailable.");
+
+        var backup = await BackupFile(doc, resolver);
+
+        if (backup.Value is not { } path)
+            return backup.Result;
+
+        return AgentTask.GuardResult(() => {
+
+            if (!DocumentsContract.DeleteDocument(resolver, doc.Document!))
+                throw new System.IO.IOException("Document delete failed");
+
+            Parent.Documents.RestoreEntries.Add(new(RestoreType.Delete, doc.Path, path));
+            Parent.Documents.IdByPath.Remove(doc.Path);
+            Parent.Documents.DocumentById.Remove(doc.Id);
+            return OperationResult.Ok;
+        });
+    }
+
+    private OperationOutcome<AgentDocument?> CheckFile(int handleId) {
 
         if (!Parent.Documents.DocumentById.TryGetValue(handleId, out var doc))
             return new(OperationResult.NotFound, null);
@@ -108,25 +141,20 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
         if (doc.Result is not OperationResult.Ok)
             return new(doc.Result, null);
 
-        bool documentDir = doc.Type is AgentTask.DirectoryType;
-
-        if (dirType && !documentDir)
-            return new(OperationResult.NotADirectory, null);
-
-        if (!dirType && documentDir)
+        if (doc.Type is AgentTask.DirectoryType)
             return new (OperationResult.NotAFile, null);
 
         return new(OperationResult.Ok, doc);
     }
 
-    private async Task<OperationResult> BackupDocument(
+    private async Task<OperationOutcome<string?>> BackupFile(
         AgentDocument doc,
         ContentResolver resolver) {
 
-        return await AgentTask.GuardResultAsync(async () => {
+        return await AgentTask.GuardAsync<string?>(async () => {
 
             using Stream source = resolver.OpenInputStream(doc.Document!)
-                ?? throw new IOException("Source stream is null");
+                ?? throw new System.IO.IOException("Source stream is null");
 
             string backupPath = Path.Combine(RestorePath, $"{doc.Id}.bak");
 
@@ -140,11 +168,11 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
 
             await source.CopyToAsync(destination);
 
-            return OperationResult.Ok;
+            return backupPath;
         });
     }
 
-    public static async Task<OperationResult> WriteDocument(
+    private static async Task<OperationResult> WriteDocument(
         AgentDocument doc,
         string text,
         string path) {
@@ -158,5 +186,22 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
 
             return OperationResult.Ok;
         });
+    }
+
+    private static string? ValidateFileName(string? fileName) {
+
+        if (string.IsNullOrWhiteSpace(fileName))
+            return null;
+
+        var trimmed = fileName.Trim();
+
+        if (trimmed is "." or ".." ||
+            InvalidCharsRegex.IsMatch(trimmed) ||
+            trimmed.EndsWith('.') ||
+            trimmed.EndsWith(' ') ||
+            Encoding.UTF8.GetByteCount(trimmed) > 255)
+            return null;
+
+        return trimmed;
     }
 }

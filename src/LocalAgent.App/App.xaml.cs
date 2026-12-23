@@ -29,6 +29,7 @@ public partial class App : Application {
         Loader = new(ModelPath);
 
         Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Read"));
+        Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
     }
 
 	protected override Window CreateWindow(IActivationState? activationState)
