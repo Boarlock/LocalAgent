@@ -167,7 +167,7 @@ public sealed class AgentTask {
         }
     }
 
-    public async Task StartTask(CancellationToken token) {
+    public async Task StartTask(CancellationToken token, string prompt) {
 
         var planning = States[StatesEnum.Planning.Key()];
         Machine.StartState(planning);

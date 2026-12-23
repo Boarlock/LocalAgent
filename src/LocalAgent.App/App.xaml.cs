@@ -12,7 +12,7 @@ public partial class App : Application {
 
         var task = new AgentTask(TempPath);
         Tasks.Add(task);
-        return StartJob(token => task.StartTask(token));
+        return StartJob(token => task.StartTask(token, prompt));
     }
 
     public void Cancel()
