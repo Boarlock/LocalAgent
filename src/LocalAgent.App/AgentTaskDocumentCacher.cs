@@ -29,8 +29,8 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
         index.Clear();
 
         var context = Android.App.Application.Context;
-        var resolver = context.ContentResolver ??
-            throw new InvalidOperationException("ContentResolver unavailable.");
+        var resolver = context.ContentResolver
+            ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
         Dictionary<string, int> rootNamesSeen = [];
 

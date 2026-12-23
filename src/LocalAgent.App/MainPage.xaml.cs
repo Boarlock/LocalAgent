@@ -44,7 +44,6 @@ public partial class MainPage : ContentPage {
         IsLoading = true;
         Status = "Loading model…";
         
-
         try {
 
             using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
@@ -60,7 +59,6 @@ public partial class MainPage : ContentPage {
 
         try {
 
-            App.Loader.Dispose();
             await App.Loader.LoadModel();
         }
         catch (Exception ex) {

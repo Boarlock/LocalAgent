@@ -3,12 +3,11 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
-    public ModelLoader Loader = new();
-    public ModelPrompts Prompts = new();
+    public ModelLoader Loader { get; }
+    public ModelPrompts Prompts { get; } = new();
 
     public string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
     public string ModelPath { get; }
-    public string ReadFilesPath { get; }
 
     public List<AgentTask> Tasks { get; } = [];
 
@@ -27,9 +26,9 @@ public partial class App : Application {
         var tempDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Temp"));
 
         ModelPath = Path.Combine(modelsDir.FullName, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
-        ReadFilesPath = Path.Combine(tempDir.FullName, "Read");
+        Loader = new(ModelPath);
 
-        Directory.CreateDirectory(ReadFilesPath);
+        Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Read"));
     }
 
 	protected override Window CreateWindow(IActivationState? activationState)

@@ -4,9 +4,7 @@ using System.Text;
 
 namespace LocalAgent.App;
 
-public sealed class ModelLoader : IDisposable {
-
-    public App App { get; }
+public sealed class ModelLoader(string modelPath) : IDisposable {
 
     public bool IsLoaded
         => !_disposed &&
@@ -18,19 +16,13 @@ public sealed class ModelLoader : IDisposable {
     public LLamaContext Context
         => _context ?? throw new InvalidOperationException("Context is not created.");
 
-    public ModelLoader() {
-
-        App = (App)Application.Current!;
-    }
-
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private LLamaWeights? _weights;
     private LLamaContext? _context;
 
     private bool _disposed;
-    private string ModelPath
-        => App.ModelPath;
+    private string ModelPath => modelPath;
 
     public async Task LoadModel(
         uint contextSize = 4096,

@@ -8,9 +8,7 @@ namespace LocalAgent.App;
 public readonly record struct OperationOutcome<T>(OperationResult Result, T? Value);
 public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
-public sealed class AgentTask {
-
-    public App App { get; }
+public sealed class AgentTask(string tempDir) {
 
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
@@ -29,11 +27,10 @@ public sealed class AgentTask {
 
     public const string DirectoryType = "directory";
 
-    public AgentTask(App app) {
+    public AgentTask() {
 
-        App = app;
         Cacher = new(this);
-        Tools = new(this);
+        Tools = new(this, tempDir);
 
         // Planning
         (State planning, EnumKey planningKey) = AddState(StatesEnum.Planning);

@@ -31,4 +31,7 @@ public partial class StateMachine : StateNode<State> {
 
         UpdateInternal(data);
     }
+
+    public (State?, SubState?) GetActiveStates()
+        => (CurrentState, CurrentState?.CurrentState);
 }

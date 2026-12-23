@@ -1,13 +1,14 @@
 
 namespace LocalAgent.Core;
 
-public sealed class AgentDocumentIndex {
+public sealed class AgentDocumentIndex<TUri>
+    where TUri : class {
 
     public List<int> RootIds { get; } = [];
-    public Dictionary<int, AgentDocument> DocumentById { get; } = [];
+    public Dictionary<int, AgentDocument<TUri>> DocumentById { get; } = [];
     public Dictionary<int, List<int>> ChildrenByParentId { get; } = [];
     public Dictionary<string, int> IdByPath { get; } = [];
-    public Dictionary<int, Uri> TreeUrisByRootId { get; } = [];
+    public Dictionary<int, TUri> TreeUrisByRootId { get; } = [];
 
     public void Clear() {
 
@@ -18,11 +19,12 @@ public sealed class AgentDocumentIndex {
         TreeUrisByRootId.Clear();
     }
 
-    public IEnumerable<AgentDocument> Roots => RootIds.Select(id => DocumentById[id]);
+    public IEnumerable<AgentDocument<TUri>> Roots
+        => RootIds.Select(id => DocumentById[id]);
 
     public bool TryGetByPath(
         string path,
-        out AgentDocument? doc) {
+        out AgentDocument<TUri>? doc) {
 
         string bare = path.TrimEnd('/');
 
