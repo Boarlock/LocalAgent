@@ -27,6 +27,16 @@ public sealed class AgentDocumentIndex<TUri>
     public IEnumerable<AgentDocument<TUri>> Roots
         => RootIds.Select(id => DocumentById[id]);
 
+    public void Remove(AgentDocument<TUri> doc) {
+
+        IdByPath.Remove(doc.Path);
+        DocumentById.Remove(doc.Id);
+
+        foreach (var children in ChildrenByParentId.Values)
+            if (children.Remove(doc.Id))
+                break;
+    }
+
     public bool TryGetByPath(
         string path,
         out AgentDocument<TUri>? doc) {

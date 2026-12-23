@@ -5,7 +5,6 @@ using MarkItDown.CSharp;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using UglyToad.PdfPig.Graphics.Operations.PathPainting;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -96,16 +95,13 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
         return await AgentTask.GuardResultAsync(async () => {
 
             RestoreEntry entry = new(RestoreType.Rename, doc.Path, newPath);
-            Parent.Documents.RestoreEntries.Add(entry);
 
-            var save = await SerializeRestoreEntriesAsync();
+            var save = await AddRestoreEntryAsync(entry);
 
-            if (save is not OperationResult.Ok) {
-
-                Parent.Documents.RestoreEntries.Remove(entry);
+            if (save is not OperationResult.Ok)
                 return save;
-            }
 
+            // If this throws, the outcome is unknown, so the entry stays.
             var renamedUri = DocumentsContract.RenameDocument(
                 resolver,
                 doc.Document!,
@@ -113,16 +109,8 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
 
             if (renamedUri is null) {
 
-                Parent.Documents.RestoreEntries.Remove(entry);
-
-                // Best effort: remove the unsuccessful operation from disk too.
-                save = await SerializeRestoreEntriesAsync();
-
-                if (save is not OperationResult.Ok) 
-                    return save;
-
+                await RemoveRestoreEntryAsync(entry);
                 return OperationResult.IoError;
-
             }
 
             Parent.Documents.IdByPath.Remove(doc.Path);
@@ -152,53 +140,71 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
 
         var backup = await BackupFile(doc, resolver);
 
-        if (backup.Value is not { } newPath)
+        if (backup.Value is not { } backupPath)
             return backup.Result;
 
         return await AgentTask.GuardResultAsync(async () => {
 
-            RestoreEntry entry = new(RestoreType.Rename, doc.Path, newPath);
-            Parent.Documents.RestoreEntries.Add(entry);
+            RestoreEntry entry = new(RestoreType.Delete, doc.Path, backupPath);
 
-            var save = await SerializeRestoreEntriesAsync();
+            var save = await AddRestoreEntryAsync(entry);
 
             if (save is not OperationResult.Ok) {
 
-                Parent.Documents.RestoreEntries.Remove(entry);
+                // Nothing was deleted, so the backup is not needed.
+                TryDeleteLocal(backupPath);
                 return save;
             }
 
+            // If this throws, the outcome is unknown, so the entry and backup stay.
             if (!DocumentsContract.DeleteDocument(resolver, doc.Document!)) {
 
-                Parent.Documents.RestoreEntries.Remove(entry);
-
-                // Best effort: remove the unsuccessful operation from disk too.
-                save = await SerializeRestoreEntriesAsync();
-
-                if (save is not OperationResult.Ok)
-                    return save;
+                // Keep the backup if the saved list may still point to it.
+                if (await RemoveRestoreEntryAsync(entry) is OperationResult.Ok)
+                    TryDeleteLocal(backupPath);
 
                 return OperationResult.IoError;
             }
 
-            Parent.Documents.IdByPath.Remove(doc.Path);
-            Parent.Documents.DocumentById.Remove(doc.Id);
+            Parent.Documents.Remove(doc);
             return OperationResult.Ok;
         });
+    }
+
+    // Saved BEFORE the operation runs. An entry means "this may have happened".
+    private async Task<OperationResult> AddRestoreEntryAsync(RestoreEntry entry) {
+
+        Parent.Documents.RestoreEntries.Add(entry);
+
+        var save = await SerializeRestoreEntriesAsync();
+
+        if (save is not OperationResult.Ok)
+            Parent.Documents.RestoreEntries.Remove(entry);
+
+        return save;
+    }
+
+    // Only for operations known not to have happened.
+    private async Task<OperationResult> RemoveRestoreEntryAsync(RestoreEntry entry) {
+
+        Parent.Documents.RestoreEntries.Remove(entry);
+        return await SerializeRestoreEntriesAsync();
     }
 
     private async Task<OperationResult> SerializeRestoreEntriesAsync()
         => await AgentTask.GuardResultAsync(async () => {
 
-            string json = JsonSerializer.Serialize(Parent.Documents.RestoreEntries, WriteOptions);
             string tmpPath = RestoreJson + ".tmp";
 
-            await File.WriteAllTextAsync(tmpPath, json);
+            await using (var stream = new FileStream(tmpPath, FileMode.Create, FileAccess.Write)) {
+
+                await JsonSerializer.SerializeAsync(stream, Parent.Documents.RestoreEntries, WriteOptions);
+                stream.Flush(flushToDisk: true);
+            }
 
             File.Move(tmpPath, RestoreJson, true);
             return OperationResult.Ok;
         });
-    
 
     private OperationOutcome<AgentDocument?> CheckFile(int handleId) {
 
@@ -210,7 +216,7 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
             return new(doc.Result, null);
 
         if (doc.Type is AgentTask.DirectoryType)
-            return new (OperationResult.NotAFile, null);
+            return new(OperationResult.NotAFile, null);
 
         return new(OperationResult.Ok, doc);
     }
@@ -220,24 +226,46 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
         ContentResolver resolver)
             => await AgentTask.GuardAsync<string?>(async () => {
 
-                using Stream source = resolver.OpenInputStream(doc.Document!)
-                    ?? throw new System.IO.IOException("Source stream is null");
-
                 string backupPath = Path.Combine(RestorePath, $"{Guid.NewGuid():N}.bak");
 
-                await using var destination = new FileStream(
-                    backupPath,
-                    FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None,
-                    81920,
-                    FileOptions.Asynchronous);
+                try {
 
-                await source.CopyToAsync(destination);
+                    using Stream source = resolver.OpenInputStream(doc.Document!)
+                        ?? throw new System.IO.IOException("Source stream is null");
+
+                    await using var destination = new FileStream(
+                        backupPath,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        81920,
+                        FileOptions.Asynchronous);
+
+                    await source.CopyToAsync(destination);
+
+                    // Make sure the copy is on disk before the original is deleted.
+                    destination.Flush(flushToDisk: true);
+                }
+                catch {
+
+                    TryDeleteLocal(backupPath);
+                    throw;
+                }
 
                 return backupPath;
             });
-    
+
+    private static void TryDeleteLocal(string path) {
+
+        try {
+
+            File.Delete(path);
+        }
+        catch (System.Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) {
+
+            System.Diagnostics.Debug.WriteLine($"Cleanup failed: {ex.Message}");
+        }
+    }
 
     private static async Task<OperationResult> WriteReadFile(
         AgentDocument doc,
@@ -248,7 +276,7 @@ public sealed class AgentTaskTools(AgentTask parent, string tempDir) {
                 await File.WriteAllTextAsync(Path.Combine(path, $"{doc.Id}.txt"), text);
                 return OperationResult.Ok;
             });
-    
+
 
     private static string? ValidateFileName(string? fileName) {
 
