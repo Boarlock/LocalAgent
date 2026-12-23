@@ -2,7 +2,7 @@ using LLama;
 using LLama.Common;
 using System.Text;
 
-namespace LocalAgent.App;
+namespace LocalAgent.Core;
 
 public sealed class ModelLoader(string modelPath) : IDisposable {
 

@@ -1,7 +1,8 @@
 using LocalAgent.StateMachine;
 using System.Text;
+using Machine = LocalAgent.StateMachine.StateMachine;
 
-namespace LocalAgent.App;
+namespace LocalAgent.Core;
 
 public record PromptType(EnumKey? State, EnumKey? SubState);
 

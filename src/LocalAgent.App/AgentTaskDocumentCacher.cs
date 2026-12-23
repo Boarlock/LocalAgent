@@ -1,7 +1,6 @@
 using Android.Content;
 using Android.Provider;
 using Android.Webkit;
-using LocalAgent.Core;
 
 namespace LocalAgent.App;
 
