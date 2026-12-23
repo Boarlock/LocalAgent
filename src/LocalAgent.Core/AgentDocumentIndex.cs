@@ -9,10 +9,28 @@ public sealed class AgentDocumentIndex<TUri>
     public Dictionary<int, List<int>> ChildrenByParentId { get; } = [];
     public Dictionary<string, int> IdByPath { get; } = [];
     public Dictionary<int, TUri> TreeUrisByRootId { get; } = [];
-
     public List<RestoreEntry> RestoreEntries = [];
 
+    private int _lastId;
+
+    public int NextId() => ++_lastId;
+
+    public void Add(
+        AgentDocument<TUri> parent,
+        AgentDocument<TUri> doc) {
+
+        DocumentById[doc.Id] = doc;
+        IdByPath[doc.Path] = doc.Id;
+
+        if (!ChildrenByParentId.TryGetValue(parent.Id, out var children))
+            ChildrenByParentId[parent.Id] = children = [];
+
+        children.Add(doc.Id);
+    }
+
     public void Clear(bool clearRestoredEntries = false) {
+
+        _lastId = 0;
 
         RootIds.Clear();
         DocumentById.Clear();
@@ -35,6 +53,28 @@ public sealed class AgentDocumentIndex<TUri>
         foreach (var children in ChildrenByParentId.Values)
             if (children.Remove(doc.Id))
                 break;
+    }
+
+    public void Move(
+        AgentDocument<TUri> doc,
+        AgentDocument<TUri> folder,
+        string newPath,
+        TUri newUri) {
+
+        Remove(doc);
+
+        DocumentById[doc.Id] = doc with {
+            RootId = folder.RootId,
+            ParentDocument = folder.Document,
+            Document = newUri,
+            Path = newPath
+        };
+        IdByPath[newPath] = doc.Id;
+
+        if (!ChildrenByParentId.TryGetValue(folder.Id, out var children))
+            ChildrenByParentId[folder.Id] = children = [];
+
+        children.Add(doc.Id);
     }
 
     public bool TryGetByPath(

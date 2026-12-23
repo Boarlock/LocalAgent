@@ -1,3 +1,5 @@
+using Core;
+using LocalAgent.Core;
 using LocalAgent.StateMachine;
 using System.Diagnostics;
 using System.Text;
@@ -19,7 +21,7 @@ public sealed class AgentTask {
     public Dictionary<EnumKey, State> States { get; } = [];
     public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
 
-    public AgentDocumentIndex Documents = new();
+    public AgentDocumentIndex Documents { get; } = new();
 
     public bool CachedDocs { get; private set; }
     public bool CacheIncomplete { get; private set; }
@@ -28,51 +30,51 @@ public sealed class AgentTask {
 
     public AgentTask(string tempDir) {
 
-        Cacher = new(this);
-        Tools = new(this, tempDir);
+        Cacher = new(Documents);
+        Tools = new(Documents, tempDir);
 
         // Planning
-        (State planning, EnumKey planningKey) = AddState(StatesEnum.Planning);
-        AddSubState(planning, planningKey, Cycle.Idle);
-        AddSubState(planning, planningKey, Cycle.AssemblingPrompt);
-        AddSubState(planning, planningKey, Cycle.Generating);
-        AddSubState(planning, planningKey, Cycle.Parsing);
+        (State planning, EnumKey planningKey) = AddState(Core.StatesEnum.Planning);
+        AddSubState(planning, planningKey, CycleEnum.Idle);
+        AddSubState(planning, planningKey, CycleEnum.AssemblingPrompt);
+        AddSubState(planning, planningKey, CycleEnum.Generating);
+        AddSubState(planning, planningKey, CycleEnum.Parsing);
 
-        AddState(StatesEnum.AwaitingClarification); // optional; capped
-        AddState(StatesEnum.AwaitingPlanApproval); // only if plan contains writes/deletes/network-send
+        AddState(Core.StatesEnum.AwaitingClarification); // optional; capped
+        AddState(Core.StatesEnum.AwaitingPlanApproval); // only if plan contains writes/deletes/network-send
 
         // Executing
-        (State executing, EnumKey executingKey) = AddState(StatesEnum.Executing);
-        AddSubState(executing, executingKey, Cycle.Idle);
-        AddSubState(executing, executingKey, SubStatesEnum.SelectingStep);
-        AddSubState(executing, executingKey, Cycle.AssemblingPrompt);
-        AddSubState(executing, executingKey, Cycle.Generating);
-        AddSubState(executing, executingKey, Cycle.Parsing);
-        AddSubState(executing, executingKey, SubStatesEnum.ValidatingCall);
-        AddSubState(executing, executingKey, SubStatesEnum.AwaitingApproval);
-        AddSubState(executing, executingKey, SubStatesEnum.RunningTool);
-        AddSubState(executing, executingKey, SubStatesEnum.Verifying);
-        AddSubState(executing, executingKey, SubStatesEnum.RecordingResult);
-        AddSubState(executing, executingKey, SubStatesEnum.ApplyingTable); // TABLE steps: batch approve, then loop in code
+        (State executing, EnumKey executingKey) = AddState(Core.StatesEnum.Executing);
+        AddSubState(executing, executingKey, CycleEnum.Idle);
+        AddSubState(executing, executingKey, Core.SubStatesEnum.SelectingStep);
+        AddSubState(executing, executingKey, CycleEnum.AssemblingPrompt);
+        AddSubState(executing, executingKey, CycleEnum.Generating);
+        AddSubState(executing, executingKey, CycleEnum.Parsing);
+        AddSubState(executing, executingKey, Core.SubStatesEnum.ValidatingCall);
+        AddSubState(executing, executingKey, Core.SubStatesEnum.AwaitingApproval);
+        AddSubState(executing, executingKey, Core.SubStatesEnum.RunningTool);
+        AddSubState(executing, executingKey, Core.SubStatesEnum.Verifying);
+        AddSubState(executing, executingKey, Core.SubStatesEnum.RecordingResult);
+        AddSubState(executing, executingKey, Core.SubStatesEnum.ApplyingTable); // TABLE steps: batch approve, then loop in code
 
         // Replanning
-        (State replanning, EnumKey replanningKey) = AddState(StatesEnum.Replanning);
-        AddSubState(replanning, replanningKey, Cycle.Idle);
-        AddSubState(replanning, replanningKey, Cycle.AssemblingPrompt);
-        AddSubState(replanning, replanningKey, Cycle.Generating);
-        AddSubState(replanning, replanningKey, Cycle.Parsing);
+        (State replanning, EnumKey replanningKey) = AddState(Core.StatesEnum.Replanning);
+        AddSubState(replanning, replanningKey, CycleEnum.Idle);
+        AddSubState(replanning, replanningKey, CycleEnum.AssemblingPrompt);
+        AddSubState(replanning, replanningKey, CycleEnum.Generating);
+        AddSubState(replanning, replanningKey, CycleEnum.Parsing);
 
         // Synthesizing
-        (State synthesizing, EnumKey synthesizingKey) = AddState(StatesEnum.Synthesizing);
-        AddSubState(synthesizing, synthesizingKey, Cycle.Idle);
-        AddSubState(synthesizing, synthesizingKey, Cycle.AssemblingPrompt);
-        AddSubState(synthesizing, synthesizingKey, Cycle.Generating);
-        AddSubState(synthesizing, synthesizingKey, Cycle.Parsing);
+        (State synthesizing, EnumKey synthesizingKey) = AddState(Core.StatesEnum.Synthesizing);
+        AddSubState(synthesizing, synthesizingKey, CycleEnum.Idle);
+        AddSubState(synthesizing, synthesizingKey, CycleEnum.AssemblingPrompt);
+        AddSubState(synthesizing, synthesizingKey, CycleEnum.Generating);
+        AddSubState(synthesizing, synthesizingKey, CycleEnum.Parsing);
 
-        AddState(StatesEnum.Completing); // audit log, memory file, discard context
-        AddState(StatesEnum.Done);
-        AddState(StatesEnum.Cancelled);
-        AddState(StatesEnum.Failed);
+        AddState(Core.StatesEnum.Completing); // audit log, memory file, discard context
+        AddState(Core.StatesEnum.Done);
+        AddState(Core.StatesEnum.Cancelled);
+        AddState(Core.StatesEnum.Failed);
     }
 
     public void CacheDocuments(bool clearRestoredEntries) {
@@ -163,6 +165,15 @@ public sealed class AgentTask {
 
             return GetOperationResult(ex);
         }
+    }
+
+    public async Task StartTask(CancellationToken token) {
+
+        var planning = States[StatesEnum.Planning.Key()];
+        Machine.StartState(planning);
+        planning.StartState(CycleEnum.Idle);
+
+
     }
 
     private void AppendManifest(

@@ -6,29 +6,46 @@ public partial class MainPage : ContentPage {
 
     public App App { get; }
 
-    public bool IsNotLoading => !IsLoading;
+    public bool PromptingAvailable
+        => IsNotWorking && LoadedSuccessfully;
+    public bool IsNotWorking
+        => !IsWorking;
+
     public string Status {
 
         get => _status;
         private set => SetProperty(ref _status, value);
     }
 
-    public bool IsLoading {
+    public bool LoadedSuccessfully {
 
-        get => _isLoading;
+        get => _loadedSuccessfully;
         private set {
 
-            if (SetProperty(ref _isLoading, value))
-                OnPropertyChanged(nameof(IsNotLoading));
+            if (SetProperty(ref _loadedSuccessfully, value))
+                OnPropertyChanged(nameof(PromptingAvailable));
         }
     }
 
-    private string ModelPath
-        => App.ModelPath;
-    private string _status = "Not loaded";
-    private bool _isLoading;
+    public bool IsWorking {
 
-	public MainPage() {
+        get => _isWorking;
+        private set {
+
+            if (SetProperty(ref _isWorking, value)) {
+
+                OnPropertyChanged(nameof(IsNotWorking));
+                OnPropertyChanged(nameof(PromptingAvailable));
+            }
+        }
+    }
+
+    private string _status = "Not loaded";
+
+    private bool _isWorking;
+    private bool _loadedSuccessfully;
+
+    public MainPage() {
 
 		InitializeComponent();
 
@@ -36,12 +53,15 @@ public partial class MainPage : ContentPage {
         App = (App)Application.Current!;
     }
 
+    public void OnCancel(object? sender, EventArgs e) => App.Cancel();
+
     public async void OnLoadModel(object? sender, EventArgs e) {
 
-        if (IsLoading)
+        if (IsWorking)
             return;
 
-        IsLoading = true;
+        IsWorking = true;
+        LoadedSuccessfully = false;
         Status = "Loading model…";
         
         try {
@@ -53,25 +73,73 @@ public partial class MainPage : ContentPage {
         catch (Exception ex) {
 
             Status = $"System prompt load failed: {ex.GetType().Name}: {ex.Message}";
-            IsLoading = false;
+            IsWorking = false;
             return;
         }
 
         try {
 
-            await App.Loader.LoadModel();
-        }
-        catch (Exception ex) {
+            await Permissions.RequestAsync<Permissions.PostNotifications>();
+            var result = await App.LoadModelRequest();
 
-            Status = $"Model load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath()}";
-            IsLoading = false;
+            if (!result)
+                return;
+
+            Status = "Loaded successfully";
+            LoadedSuccessfully = true;
+        }
+        catch (System.OperationCanceledException) {
+
+            Status = "Load cancelled";
             return;
         }
+        catch (System.Exception ex) {
 
-        Status = App.Loader.IsLoaded ? "Loaded successfully" : $"Model load failed: {DiagnoseModelPath()}";
+            Status = $"Model load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath()}";
+        }
+        finally {
+
+            IsWorking = false;
+        }
     }
 
-    private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) {
+    public async void OnTaskStart(object? sender, EventArgs e) {
+
+        if (IsWorking)
+            return;
+
+        if (string.IsNullOrWhiteSpace(Prompt.Text))
+            return;
+
+        IsWorking = true;
+        Status = "Running task…";
+
+        try {
+
+            await Permissions.RequestAsync<Permissions.PostNotifications>();
+            await App.TaskStartRequest(Prompt.Text);
+
+            Status = "Finished task ";
+        }
+        catch (System.OperationCanceledException) {
+
+            Status = "Task cancelled";
+            return;
+        }
+        catch (System.Exception ex) {
+
+            Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
+        }
+        finally {
+
+            IsWorking = false;
+        }
+    }
+
+    private bool SetProperty<T>(
+        ref T field,
+        T value,
+        [CallerMemberName] string? propertyName = null) {
 
         if (EqualityComparer<T>.Default.Equals(field, value))
             return false;
@@ -83,13 +151,16 @@ public partial class MainPage : ContentPage {
 
     private string DiagnoseModelPath() {
 
-        var dir = Path.GetDirectoryName(ModelPath);
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"Path: {ModelPath}");
-        sb.AppendLine($"Exists: {File.Exists(ModelPath)}");
+        string modelPath = App.ModelPath;
 
-        if (File.Exists(ModelPath))
-            sb.AppendLine($"Size: {new FileInfo(ModelPath).Length:N0}");
+        var dir = Path.GetDirectoryName(modelPath);
+        var sb = new System.Text.StringBuilder();
+
+        sb.AppendLine($"Path: {modelPath}");
+        sb.AppendLine($"Exists: {File.Exists(modelPath)}");
+
+        if (File.Exists(modelPath))
+            sb.AppendLine($"Size: {new FileInfo(modelPath).Length:N0}");
 
         sb.AppendLine($"Dir exists: {Directory.Exists(dir)}");
 

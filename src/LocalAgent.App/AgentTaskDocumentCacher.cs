@@ -4,9 +4,9 @@ using Android.Webkit;
 
 namespace LocalAgent.App;
 
-public sealed class AgentTaskDocumentCacher(AgentTask parent) {
+public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
 
-    private readonly AgentTask Parent = parent;
+    private readonly AgentDocumentIndex Documents = documents;
 
     private static readonly string[] Projection =
         [
@@ -18,14 +18,9 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
 
     private const string Sep = "/";
 
-    // Handed out in walk order, per task; lives on the instance
-    private int _nextId;
-
     public void CacheEnumeratedDirectories(bool clearRestoredEntries) {
 
-        _nextId = 0;
-        var index = Parent.Documents;
-        index.Clear(clearRestoredEntries);
+        Documents.Clear(clearRestoredEntries);
 
         var context = Android.App.Application.Context;
         var resolver = context.ContentResolver
@@ -35,8 +30,8 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
 
         foreach (Uri treeUri in App.PersistedUris) {
 
-            int rootId = ++_nextId;
-            index.TreeUrisByRootId[rootId] = treeUri;
+            int rootId = Documents.NextId();
+            Documents.TreeUrisByRootId[rootId] = treeUri;
 
             string name = "Unknown Root";
             string? mime = null;
@@ -92,25 +87,23 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
                 Path: rootPath,
                 Result: result);
 
-            index.RootIds.Add(rootId);
-            index.DocumentById[rootId] = root;
-            index.IdByPath[rootPath] = rootId;
+            Documents.RootIds.Add(rootId);
+            Documents.DocumentById[rootId] = root;
+            Documents.IdByPath[rootPath] = rootId;
 
             if (isDirectory)
-                RecurseDirectories(index, resolver, root, rootPath);
+                RecurseDirectories(resolver, root);
         }
     }
 
     private void RecurseDirectories(
-        AgentDocumentIndex index,
         ContentResolver resolver,
-        AgentDocument parent,
-        string parentPath) {
+        AgentDocument parent) {
 
         if (parent.Document is null)
             return;
 
-        if (!index.TreeUrisByRootId.TryGetValue(parent.RootId, out Uri? treeUri))
+        if (!Documents.TreeUrisByRootId.TryGetValue(parent.RootId, out Uri? treeUri))
             return;
 
         List<int> childIds = [];
@@ -155,16 +148,10 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
                         ? null
                         : DocumentsContract.BuildDocumentUriUsingTree(treeUri, id);
 
-                    OperationResult childResult = childrenUri is null
-                        ? OperationResult.InvalidURI
-                        : OperationResult.Ok;
-
                     string uniqueName = DeduplicateName(name, namesSeen);
-                    string childPath = parentPath + uniqueName + (isDirectory
-                        ? Sep
-                        : string.Empty);
+                    string childPath = parent.Path + uniqueName + (isDirectory ? Sep : string.Empty);
 
-                    int childId = ++_nextId;
+                    int childId = Documents.NextId();
                     AgentDocument child = new(
                         Id: childId,
                         RootId: parent.RootId,
@@ -175,13 +162,13 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
                         Size: size,
                         Extension: ext,
                         Path: childPath,
-                        Result: childResult);
+                        Result: OperationResult.Ok);
 
-                    index.DocumentById[childId] = child;
-                    index.IdByPath[childPath] = childId;
+                    Documents.DocumentById[childId] = child;
+                    Documents.IdByPath[childPath] = childId;
                     childIds.Add(childId);
 
-                    if (isDirectory && childResult is OperationResult.Ok)
+                    if (isDirectory)
                         subDirectories.Add(child);
                 }
 
@@ -200,7 +187,7 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
             // The marker is deliberately NOT registered in IdByPath since it is not a real child.
             if (listResult is not OperationResult.Ok) {
 
-                int markerId = ++_nextId;
+                int markerId = Documents.NextId();
                 AgentDocument marker = new(
                     Id: markerId,
                     RootId: parent.RootId,
@@ -210,19 +197,19 @@ public sealed class AgentTaskDocumentCacher(AgentTask parent) {
                     Type: "error",
                     Size: 0,
                     Extension: string.Empty,
-                    Path: parentPath,
+                    Path: parent.Path,
                     Result: listResult);
 
-                index.DocumentById[markerId] = marker;
+                Documents.DocumentById[markerId] = marker;
                 childIds.Add(markerId);
             }
 
-            index.ChildrenByParentId[parent.Id] = childIds;
+            Documents.ChildrenByParentId[parent.Id] = childIds;
         }
 
         // Recurse only after the cursor is closed, so open cursors don't stack with depth.
         foreach (AgentDocument doc in subDirectories)
-            RecurseDirectories(index, resolver, doc, doc.Path);
+            RecurseDirectories(resolver, doc);
     }
 
     private static string DeduplicateName(

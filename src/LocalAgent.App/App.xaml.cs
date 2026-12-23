@@ -3,11 +3,27 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
+    public AgentJob? Job { get; private set; }
+
+    public Task<bool> LoadModelRequest()
+        => StartJob(token => Loader.LoadModel(contextSize: 4096, cancellationToken: token));
+
+    public Task<bool> TaskStartRequest(string prompt) {
+
+        var task = new AgentTask(TempPath);
+        Tasks.Add(task);
+        return StartJob(token => task.StartTask(token));
+    }
+
+    public void Cancel()
+        => Job?.Cancel();
+
     public ModelLoader Loader { get; }
     public ModelPrompts Prompts { get; } = new();
 
     public string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
     public string ModelPath { get; }
+    public string TempPath { get; }
 
     public List<AgentTask> Tasks { get; } = [];
 
@@ -26,6 +42,8 @@ public partial class App : Application {
         var tempDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Temp"));
 
         ModelPath = Path.Combine(modelsDir.FullName, "Qwen3-4B-Instruct-2507-Q4_K_M.gguf");
+        TempPath = tempDir.FullName;
+
         Loader = new(ModelPath);
 
         Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Read"));
@@ -34,4 +52,23 @@ public partial class App : Application {
 
 	protected override Window CreateWindow(IActivationState? activationState)
         => new(new AppShell());
+
+    private async Task<bool> StartJob(Func<CancellationToken, Task> work) {
+
+        // Busy / Ignored
+        if (Job is not null)
+            return false;
+
+        var job = Job = new AgentJob(work);
+
+        try {
+
+            var context = Android.App.Application.Context;
+            context.StartForegroundService(new Android.Content.Intent(context, typeof(AgentService)));
+
+            await job.Completion;
+            return true;
+        }
+        finally { Job = null; }
+    }
 }

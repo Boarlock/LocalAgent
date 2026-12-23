@@ -1,23 +1,45 @@
-<ContentPage x:Class="LocalAgent.App.MainPage"
-             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+<ContentPage
+    x:Class="LocalAgent.App.MainPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
-    <VerticalStackLayout Padding="24" Spacing="16" VerticalOptions="Center">
+    <VerticalStackLayout
+        Padding="24"
+        Spacing="16"
+        VerticalOptions="Center">
         
-        <Button Text="Load Model"
-                FontFamily="RobotoRegular"
-                Clicked="OnLoadModel"
-                IsEnabled="{Binding IsNotLoading}" />
+        <Button
+            Text="Load Model"
+            FontFamily="RobotoRegular"
+            Clicked="OnLoadModel"
+            IsEnabled="{Binding IsNotWorking}" />
 
         <ActivityIndicator
-            IsRunning="{Binding IsLoading}"
-            IsVisible="{Binding IsLoading}"
+            IsRunning="{Binding IsWorking}"
+            IsVisible="{Binding IsWorking}"
             HorizontalOptions="Center" />
 
         <Label
             Text="{Binding Status}"
             FontFamily="RobotoRegular"
             HorizontalTextAlignment="Center" />
+
+        <Entry
+            x:Name="Prompt"
+            Placeholder="Enter text here.."
+            FontFamily="RobotoRegular" />
+
+        <Button
+            Text="Start Task"
+            FontFamily="RobotoRegular"
+            Clicked="OnTaskStart"
+            IsEnabled="{Binding PromptingAvailable}" />
+
+        <Button
+            Text="Cancel"
+            Clicked="OnCancel"
+            IsVisible="{Binding IsWorking}" />
+
     </VerticalStackLayout>
 
 </ContentPage>

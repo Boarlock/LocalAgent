@@ -25,13 +25,12 @@ public sealed class ModelLoader(string modelPath) : IDisposable {
     private string ModelPath => modelPath;
 
     public async Task LoadModel(
-        uint contextSize = 4096,
-        CancellationToken cancellationToken = default) {
+        uint contextSize,
+        CancellationToken cancellationToken) {
 
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (string.IsNullOrWhiteSpace(ModelPath) ||
-            !File.Exists(ModelPath))
+        if (string.IsNullOrWhiteSpace(ModelPath) || !File.Exists(ModelPath))
             throw new FileNotFoundException("GGUF model file was not found.", ModelPath);
 
         await _gate.WaitAsync(cancellationToken);
@@ -52,8 +51,11 @@ public sealed class ModelLoader(string modelPath) : IDisposable {
 
             try {
 
-                weights = await LLamaWeights.LoadFromFileAsync(parameters);
+                weights = await LLamaWeights.LoadFromFileAsync(parameters, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
                 context = weights.CreateContext(parameters);
+                cancellationToken.ThrowIfCancellationRequested();
 
                 _weights = weights;
                 _context = context;

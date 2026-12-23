@@ -1,6 +1,30 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-	<application android:allowBackup="true" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true"></application>
+<?xml
+	version="1.0"
+	encoding="utf-8"?>
+<manifest
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.boarlock.luna">
+	<!-- Versioning handled inside App.csproj -->
+	<application
+		android:allowBackup="true"
+		android:icon="@mipmap/appicon"
+		android:supportsRtl="true"
+		android:label="Luna - Local AI Agent">
+		<service
+			android:name="localagent.app.AgentService"
+			android:exported="false"
+			android:foregroundServiceType="specialUse">
+			<property
+			android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+			android:value="User-initiated, fully on-device local LLM agent executing multi-step file management tasks (read, create, rename, move, delete) via SAF with live progress updates and task-scoped undo logging. Stops automatically when complete or cancelled." />
+		</service>
+	</application>
+	<!-- Foreground Service is for app to be able to run in the background while completing tasks -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<uses-permission android:name="android.permission.WAKE_LOCK" />
+	<!-- Network access is to download models / image to text reading TO BE ADDED -->
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.INTERNET" />
 </manifest>
