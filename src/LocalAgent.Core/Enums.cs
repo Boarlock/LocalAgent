@@ -11,7 +11,6 @@ public enum RestoreType {
 
 public enum CycleEnum {
 
-    Idle,
     AssemblingPrompt,
     Generating,
     Parsing
@@ -19,27 +18,14 @@ public enum CycleEnum {
 
 public enum StatesEnum {
 
-    Planning,
-    AwaitingClarification,
-    AwaitingPlanApproval,
-    Executing,
-    Replanning,
-    Synthesizing,
-    Completing,
+    Deciding,              // model: context -> list of calls
+    Executing,             // code: walks the call list
+    Composing,             // model: free text
+    AwaitingApproval,      // user: yes / no
+    AwaitingClarification, // user: answers one question
     Done,
     Cancelled,
     Failed
-}
-
-public enum SubStatesEnum {
-
-    SelectingStep,
-    ValidatingCall,
-    AwaitingApproval,
-    RunningTool,
-    Verifying,
-    RecordingResult,
-    ApplyingTable,
 }
 
 public enum OperationResult {

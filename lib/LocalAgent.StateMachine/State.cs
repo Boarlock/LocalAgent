@@ -31,15 +31,21 @@ public class State : StateNode<SubState> {
 
         try {
 
+            SubState? resumed = CurrentState;
+
             if (data is null) {
 
                 OnEnter?.Invoke();
-                CurrentState?.Enter(null);
+
+                if (resumed is not null && resumed == CurrentState)
+                    resumed.Enter(null);
             }
             else {
 
                 OnEnterContext?.Invoke(data);
-                CurrentState?.Enter(data);
+
+                if (resumed is not null && resumed == CurrentState)
+                    resumed.Enter(data);
             }
         }
         finally {

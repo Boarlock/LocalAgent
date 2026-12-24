@@ -13,19 +13,18 @@ public sealed class AgentTask {
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
     public Machine Machine { get; } = new(); // one StateMachine instance per task
 
+    public AgentDocumentIndex Documents { get; } = new();
     public AgentTaskDocumentCacher Cacher { get; }
     public AgentTaskTools Tools { get; }
-
-    public Dictionary<EnumKey, State> States { get; } = [];
-    public Dictionary<SubstateKey, SubState> SubStates { get; } = [];
-
-    public AgentDocumentIndex Documents { get; } = new();
 
     public bool CachedDocs { get; private set; }
     public bool CacheIncomplete { get; private set; }
 
     public const string DirectoryType = "directory";
     public readonly string UserPrompt;
+
+    private StatesEnum Phase
+        => (StatesEnum)Machine.CurrentState!.Key.Value;
 
     public AgentTask(string tempDir, string userPrompt) {
 
@@ -34,48 +33,12 @@ public sealed class AgentTask {
 
         UserPrompt = userPrompt;
 
-        // Planning
-        (State planning, EnumKey planningKey) = AddState(Core.StatesEnum.Planning);
-        AddSubState(planning, planningKey, CycleEnum.Idle);
-        AddSubState(planning, planningKey, CycleEnum.AssemblingPrompt);
-        AddSubState(planning, planningKey, CycleEnum.Generating);
-        AddSubState(planning, planningKey, CycleEnum.Parsing);
+        foreach (var state in Enum.GetValues<StatesEnum>())
+            Machine.CreateState(state);
 
-        AddState(Core.StatesEnum.AwaitingClarification); // optional; capped
-        AddState(Core.StatesEnum.AwaitingPlanApproval); // only if plan contains writes/deletes/network-send
-
-        // Executing
-        (State executing, EnumKey executingKey) = AddState(Core.StatesEnum.Executing);
-        AddSubState(executing, executingKey, CycleEnum.Idle);
-        AddSubState(executing, executingKey, Core.SubStatesEnum.SelectingStep);
-        AddSubState(executing, executingKey, CycleEnum.AssemblingPrompt);
-        AddSubState(executing, executingKey, CycleEnum.Generating);
-        AddSubState(executing, executingKey, CycleEnum.Parsing);
-        AddSubState(executing, executingKey, Core.SubStatesEnum.ValidatingCall);
-        AddSubState(executing, executingKey, Core.SubStatesEnum.AwaitingApproval);
-        AddSubState(executing, executingKey, Core.SubStatesEnum.RunningTool);
-        AddSubState(executing, executingKey, Core.SubStatesEnum.Verifying);
-        AddSubState(executing, executingKey, Core.SubStatesEnum.RecordingResult);
-        AddSubState(executing, executingKey, Core.SubStatesEnum.ApplyingTable); // TABLE steps: batch approve, then loop in code
-
-        // Replanning
-        (State replanning, EnumKey replanningKey) = AddState(Core.StatesEnum.Replanning);
-        AddSubState(replanning, replanningKey, CycleEnum.Idle);
-        AddSubState(replanning, replanningKey, CycleEnum.AssemblingPrompt);
-        AddSubState(replanning, replanningKey, CycleEnum.Generating);
-        AddSubState(replanning, replanningKey, CycleEnum.Parsing);
-
-        // Synthesizing
-        (State synthesizing, EnumKey synthesizingKey) = AddState(Core.StatesEnum.Synthesizing);
-        AddSubState(synthesizing, synthesizingKey, CycleEnum.Idle);
-        AddSubState(synthesizing, synthesizingKey, CycleEnum.AssemblingPrompt);
-        AddSubState(synthesizing, synthesizingKey, CycleEnum.Generating);
-        AddSubState(synthesizing, synthesizingKey, CycleEnum.Parsing);
-
-        AddState(Core.StatesEnum.Completing); // audit log, memory file, discard context
-        AddState(Core.StatesEnum.Done);
-        AddState(Core.StatesEnum.Cancelled);
-        AddState(Core.StatesEnum.Failed);
+        foreach (var state in ModelStates.All)
+            foreach (var step in Enum.GetValues<CycleEnum>())
+                Machine.GetState(state).CreateState(step);
     }
 
     public void CacheDocuments(bool clearRestoredEntries) {
@@ -170,10 +133,49 @@ public sealed class AgentTask {
 
     public async Task StartTask(CancellationToken token) {
 
-        Machine.StartState(StatesEnum.Planning);
-        Machine.CurrentState!.StartState(CycleEnum.AssemblingPrompt);
+        Machine.StartState(StatesEnum.Deciding);
 
+        try {
 
+            while (Phase is not (StatesEnum.Done or StatesEnum.Failed or StatesEnum.Cancelled)) {
+
+                token.ThrowIfCancellationRequested();
+
+                StatesEnum next = Phase switch {
+
+                    StatesEnum.Deciding => await Decide(token),
+                    StatesEnum.Executing => await Execute(token),
+                    StatesEnum.Composing => await Compose(token),
+                    StatesEnum.AwaitingApproval => await AwaitApproval(token),
+                    StatesEnum.AwaitingClarification => await AwaitClarification(token),
+                    _ => throw new InvalidOperationException()
+                };
+
+                Go(next);
+            }
+        }
+        catch (OperationCanceledException) {
+
+            Go(StatesEnum.Cancelled);
+            throw;
+        }
+        catch {
+
+            Go(StatesEnum.Failed);
+            throw;
+        }
+        finally { /*report, audit log, clear Temp / Read(was Completing) */ }
+    }
+
+    private void Go(StatesEnum next)
+        => Machine.TransitionState(Machine.GetState(next));
+
+    private void Step(CycleEnum step) {
+
+        State state = Machine.CurrentState!;
+
+        if (!state.StartState(step))
+            state.TransitionState(state.GetState(step));
     }
 
     private void AppendManifest(

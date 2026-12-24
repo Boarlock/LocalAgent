@@ -1,5 +1,4 @@
 using LocalAgent.StateMachine;
-using LocalAgent.Core;
 using System.Diagnostics;
 
 namespace LocalAgent.App;
@@ -13,14 +12,16 @@ public static class AppInitializer {
 
         ModelPrompts.SetSystemPrompt(systemPrompt);
 
-        foreach (var (state, phaseFile, errorFile) in Phases) {
+        foreach (var state in ModelStates.All) {
 
             var key = new PhaseKey(
                 EnumKey.Create(state),
                 EnumKey.Create(CycleEnum.AssemblingPrompt));
 
-            if (await ReadAssetAsync(phaseFile) is not { } phasePrompt ||
-                await ReadAssetAsync(errorFile) is not { } errorPrompt)
+            string name = state.ToString().ToLowerInvariant();
+
+            if (await ReadAssetAsync($"{name}_phase_prompt.txt") is not { } phasePrompt ||
+                await ReadAssetAsync($"{name}_error_prompt.txt") is not { } errorPrompt)
                 return false;
 
             ModelPrompts.SetPhasePrompt(key, phasePrompt);
@@ -29,15 +30,6 @@ public static class AppInitializer {
 
         return true;
     }
-
-    private static readonly (StatesEnum State, string PhaseFile, string ErrorFile)[] Phases =
-        [
-        (StatesEnum.Planning, "planning_phase_prompt.txt", "planning_error_prompt.txt"),
-        (StatesEnum.Executing, "executing_phase_prompt.txt", "executing_error_prompt.txt"),
-        (StatesEnum.Replanning, "replanning_phase_prompt.txt", "replanning_error_prompt.txt"),
-        (StatesEnum.Synthesizing, "synthesizing_phase_prompt.txt", "synthesizing_error_prompt.txt")
-        
-        ];
 
     private static async Task<string?> ReadAssetAsync(string fileName) {
 

@@ -1,0 +1,35 @@
+Phase: Deciding.
+Choose the next action(s) to complete the user's request. Output ONLY one call per line, nothing else. Do not add greetings, explanations, markdown, or code fences.
+
+Allowed calls:
+read <id>
+rename <id> "<new_name>"
+move <id> <dest_folder_id>
+delete <id>
+mkdir <parent_folder_id> "<folder_name>"
+
+Control words:
+answer        (use as the last line when you need to write a text reply)
+ask "<q>"     (use alone when you must ask the user one short question)
+done          (use as the last line when the request is complete)
+
+Rules:
+- Use only IDs shown in the manifest or call log. Never invent IDs or names.
+- Never repeat a call that already succeeded in the call log.
+- If a call failed in the call log, pick a valid alternative or finish with answer/done.
+- Put `answer` or `done` only on the last line.
+- Put `ask` only by itself, never with other calls.
+- Make the smallest set of changes needed for the user's request.
+
+Examples:
+
+User asks to summarize notes.txt (id 12):
+read 12
+answer
+
+User asks to rename photo.jpg (id 7) to beach.jpg:
+rename 7 "beach.jpg"
+done
+
+User asks to delete old files without saying which folder:
+ask "Which folder should I delete old files from?"
