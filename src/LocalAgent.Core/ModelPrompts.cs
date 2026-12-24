@@ -4,12 +4,13 @@ using Machine = LocalAgent.StateMachine.StateMachine;
 
 namespace LocalAgent.Core;
 
-public record PromptType(EnumKey? State, EnumKey? SubState);
+public record PhaseKey(EnumKey? State, EnumKey? SubState);
 
 public sealed class ModelPrompts {
 
     private static string? _systemPrompt;
-    private static readonly Dictionary<PromptType, string> _promptByType = [];
+    private static readonly Dictionary<PhaseKey, string> _phaseByType = [];
+    private static readonly Dictionary<PhaseKey, string> _errorByType = [];
 
     private const string SystemRole = "system";
     private const string UserRole = "user";
@@ -20,27 +21,31 @@ public sealed class ModelPrompts {
 
     public static void SetSystemPrompt(string prompt)
         => _systemPrompt = prompt;
-    public static void SetPhasePrompt(PromptType key, string prompt)
-        => _promptByType[key] = prompt;
+    public static void SetPhasePrompt(PhaseKey key, string prompt)
+        => _phaseByType[key] = prompt;
+    public static void SetErrorPrompt(PhaseKey key, string prompt)
+        => _errorByType[key] = prompt;
 
     public static string GenerateModelMessage(
         Machine machine,
         string userPrompt,
-        bool enableThinking = false) {
+        bool enableThinking = false,
+        bool errorRetry = false) {
 
         if (_systemPrompt is null)
             return string.Empty;
 
         var sb = new StringBuilder();
+        var (phasePrompt, errorPrompt) = GetStatePrompt(machine);
 
         // System turn
         sb.Append(ImStart).Append(SystemRole).Append('\n');
-        sb.Append(GetPrompt(machine));
+        sb.Append(phasePrompt);
         sb.Append(ImEnd).Append('\n');
 
         // User turn
         sb.Append(ImStart).Append(UserRole).Append('\n');
-        sb.Append(userPrompt);
+        sb.Append((errorRetry) ? $"{userPrompt}\n{errorPrompt}" : userPrompt);
         sb.Append(ImEnd).Append('\n');
 
         // Assistant turn header (optionally prefill empty think block for Qwen 3/3.5 non-thinking)
@@ -52,18 +57,19 @@ public sealed class ModelPrompts {
         return sb.ToString();
     }
 
-    private static string GetPrompt(Machine machine) {
+    private static (string, string) GetStatePrompt(Machine machine) {
 
         var (state, sub) = machine.GetActiveStates();
 
         if (state is null || sub is null)
-            return _systemPrompt!;
+            return (string.Empty, string.Empty);
 
-        var key = new PromptType(state.Key, sub.Key);
+        var key = new PhaseKey(state.Key, sub.Key);
 
-        if (!_promptByType.TryGetValue(key, out string? phasePrompt) || string.IsNullOrWhiteSpace(phasePrompt))
-            return _systemPrompt!;
+        if (!_phaseByType.TryGetValue(key, out string? phasePrompt) ||
+            !_errorByType.TryGetValue(key, out string? errorPrompt))
+            return (string.Empty, string.Empty);
 
-        return $"{_systemPrompt}\n\n{phasePrompt}";
+        return ($"{_systemPrompt}\n{phasePrompt}", errorPrompt);
     }
 }

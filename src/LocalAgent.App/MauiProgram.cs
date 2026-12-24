@@ -18,9 +18,7 @@ public static class MauiProgram {
 
         #if DEBUG
 		builder.Logging.AddDebug();
-#endif
-
-        builder.Services.AddSingleton<AppInitializer>();
+        #endif
 
 		return builder.Build();
 	}

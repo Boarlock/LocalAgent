@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
 namespace LocalAgent.App;
@@ -7,7 +8,7 @@ public partial class MainPage : ContentPage {
     public App App { get; }
 
     public bool PromptingAvailable
-        => IsNotWorking && LoadedSuccessfully;
+        => IsNotWorking && LoadedSuccessfully && App.Initialized;
     public bool IsNotWorking
         => !IsWorking;
 
@@ -47,10 +48,11 @@ public partial class MainPage : ContentPage {
 
     public MainPage() {
 
-		InitializeComponent();
-
-        BindingContext = this;
         App = (App)Application.Current!;
+        App.PropertyChanged += OnAppPropertyChanged;
+
+        InitializeComponent();
+        BindingContext = this;
     }
 
     public void OnCancel(object? sender, EventArgs e) => App.Cancel();
@@ -147,6 +149,12 @@ public partial class MainPage : ContentPage {
         field = value;
         OnPropertyChanged(propertyName);
         return true;
+    }
+
+    private void OnAppPropertyChanged(object? sender, PropertyChangedEventArgs e) {
+
+        if (e.PropertyName == nameof(App.Initialized))
+            OnPropertyChanged(nameof(PromptingAvailable));
     }
 
     private string DiagnoseModelPath() {

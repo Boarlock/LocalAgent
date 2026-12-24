@@ -1,39 +1,58 @@
 using LocalAgent.StateMachine;
 using LocalAgent.Core;
+using System.Diagnostics;
 
 namespace LocalAgent.App;
 
-public class AppInitializer {
+public static class AppInitializer {
 
     public static async Task<bool> InitializeAsync() {
 
+        if (await ReadAssetAsync("luna_system_prompt.txt") is not { } systemPrompt)
+            return false;
+
+        ModelPrompts.SetSystemPrompt(systemPrompt);
+
+        foreach (var (state, phaseFile, errorFile) in Phases) {
+
+            var key = new PhaseKey(
+                EnumKey.Create(state),
+                EnumKey.Create(CycleEnum.AssemblingPrompt));
+
+            if (await ReadAssetAsync(phaseFile) is not { } phasePrompt ||
+                await ReadAssetAsync(errorFile) is not { } errorPrompt)
+                return false;
+
+            ModelPrompts.SetPhasePrompt(key, phasePrompt);
+            ModelPrompts.SetErrorPrompt(key, errorPrompt);
+        }
+
+        return true;
+    }
+
+    private static readonly (StatesEnum State, string PhaseFile, string ErrorFile)[] Phases =
+        [
+        (StatesEnum.Planning, "planning_phase_prompt.txt", "planning_error_prompt.txt"),
+        (StatesEnum.Executing, "executing_phase_prompt.txt", "executing_error_prompt.txt"),
+        (StatesEnum.Replanning, "replanning_phase_prompt.txt", "replanning_error_prompt.txt"),
+        (StatesEnum.Synthesizing, "synthesizing_phase_prompt.txt", "synthesizing_error_prompt.txt")
+        
+        ];
+
+    private static async Task<string?> ReadAssetAsync(string fileName) {
+
         try {
 
-            using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
+            using Stream stream = await FileSystem.OpenAppPackageFileAsync(fileName);
             using StreamReader reader = new(stream);
-            string systemPrompt = await reader.ReadToEndAsync();
+            string text = await reader.ReadToEndAsync();
 
-            if (string.IsNullOrWhiteSpace(systemPrompt))
-                return false;
-
-            ModelPrompts.SetSystemPrompt(systemPrompt);
-
-            using Stream stream2 = await FileSystem.OpenAppPackageFileAsync("planning_phaseprompt.txt");
-            using StreamReader reader2 = new(stream);
-            string planingPrompt = await reader.ReadToEndAsync();
-
-            if (string.IsNullOrWhiteSpace(planingPrompt))
-                return false;
-
-            ModelPrompts.SetPhasePrompt(
-                new(EnumKey.Create(StatesEnum.Planning), EnumKey.Create(CycleEnum.AssemblingPrompt)),
-                planingPrompt);
-
-            return true;
+            return string.IsNullOrWhiteSpace(text) ? null : text;
         }
-        catch (System.Exception) {
+        catch (System.Exception ex) {
 
-            return false;
+            Debug.WriteLine($"Error reading {fileName}: {ex}");
+            return null;
         }
     }
 }

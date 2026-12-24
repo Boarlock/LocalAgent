@@ -1,5 +1,6 @@
 
 using AndroidX.Startup;
+using System.Runtime.CompilerServices;
 
 namespace LocalAgent.App;
 
@@ -29,7 +30,12 @@ public partial class App : Application {
 
     public List<AgentTask> Tasks { get; } = [];
 
-    public bool Initialized;
+    private bool _initialized;
+    public bool Initialized {
+
+        get => _initialized;
+        private set => SetProperty(ref _initialized, value);
+    }
 
     public static Uri[] PersistedUris
         => [ .. Android.App.Application.Context
@@ -38,13 +44,9 @@ public partial class App : Application {
                .Where(p => p?.Uri is not null)
                .Select(p => p.Uri!) ];
 
-    private readonly AppInitializer _initializer;
-
-    public App(AppInitializer initializer) {
+    public App() {
 
 		InitializeComponent();
-
-        _initializer = initializer;
 
         var modelsDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Models"));
         var tempDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Temp"));
@@ -68,7 +70,6 @@ public partial class App : Application {
         try {
 
             var result = await AppInitializer.InitializeAsync();
-
             Initialized = result;
         }
         catch (Exception ex) {
@@ -94,5 +95,18 @@ public partial class App : Application {
             return true;
         }
         finally { Job = null; }
+    }
+
+    private bool SetProperty<T>(
+        ref T field,
+        T value,
+        [CallerMemberName] string? propertyName = null) {
+
+        if (EqualityComparer<T>.Default.Equals(field, value))
+            return false;
+
+        field = value;
+        OnPropertyChanged(propertyName);
+        return true;
     }
 }
