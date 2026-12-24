@@ -1,5 +1,3 @@
-using Core;
-using LocalAgent.Core;
 using LocalAgent.StateMachine;
 using System.Diagnostics;
 using System.Text;
@@ -27,11 +25,14 @@ public sealed class AgentTask {
     public bool CacheIncomplete { get; private set; }
 
     public const string DirectoryType = "directory";
+    public readonly string UserPrompt;
 
-    public AgentTask(string tempDir) {
+    public AgentTask(string tempDir, string userPrompt) {
 
         Cacher = new(Documents);
         Tools = new(Documents, tempDir);
+
+        UserPrompt = userPrompt;
 
         // Planning
         (State planning, EnumKey planningKey) = AddState(Core.StatesEnum.Planning);
@@ -167,11 +168,10 @@ public sealed class AgentTask {
         }
     }
 
-    public async Task StartTask(CancellationToken token, string prompt) {
+    public async Task StartTask(CancellationToken token) {
 
-        var planning = States[StatesEnum.Planning.Key()];
-        Machine.StartState(planning);
-        planning.StartState(CycleEnum.Idle);
+        Machine.StartState(StatesEnum.Planning);
+        Machine.CurrentState!.StartState(CycleEnum.AssemblingPrompt);
 
 
     }

@@ -1,4 +1,6 @@
 
+using AndroidX.Startup;
+
 namespace LocalAgent.App;
 
 public partial class App : Application {
@@ -10,9 +12,9 @@ public partial class App : Application {
 
     public Task<bool> TaskStartRequest(string prompt) {
 
-        var task = new AgentTask(TempPath);
+        var task = new AgentTask(TempPath, prompt);
         Tasks.Add(task);
-        return StartJob(token => task.StartTask(token, prompt));
+        return StartJob(token => task.StartTask(token));
     }
 
     public void Cancel()
@@ -27,6 +29,8 @@ public partial class App : Application {
 
     public List<AgentTask> Tasks { get; } = [];
 
+    public bool Initialized;
+
     public static Uri[] PersistedUris
         => [ .. Android.App.Application.Context
                .ContentResolver!
@@ -34,9 +38,13 @@ public partial class App : Application {
                .Where(p => p?.Uri is not null)
                .Select(p => p.Uri!) ];
 
-    public App() {
+    private readonly AppInitializer _initializer;
+
+    public App(AppInitializer initializer) {
 
 		InitializeComponent();
+
+        _initializer = initializer;
 
         var modelsDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Models"));
         var tempDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Temp"));
@@ -50,8 +58,24 @@ public partial class App : Application {
         Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
     }
 
-	protected override Window CreateWindow(IActivationState? activationState)
+    protected override Window CreateWindow(IActivationState? activationState)
         => new(new AppShell());
+
+    protected override async void OnStart() {
+
+        base.OnStart();
+
+        try {
+
+            var result = await AppInitializer.InitializeAsync();
+
+            Initialized = result;
+        }
+        catch (Exception ex) {
+
+            System.Diagnostics.Debug.WriteLine($"Init failed: {ex.Message}");
+        }
+    }
 
     private async Task<bool> StartJob(Func<CancellationToken, Task> work) {
 

@@ -8,8 +8,8 @@ public record PromptType(EnumKey? State, EnumKey? SubState);
 
 public sealed class ModelPrompts {
 
-    private string? _systemPrompt;
-    private readonly Dictionary<PromptType, string> _promptByType = [];
+    private static string? _systemPrompt;
+    private static readonly Dictionary<PromptType, string> _promptByType = [];
 
     private const string SystemRole = "system";
     private const string UserRole = "user";
@@ -18,12 +18,12 @@ public sealed class ModelPrompts {
     private const string ImStart = "<|im_start|>";
     private const string ImEnd = "<|im_end|>";
 
-    public void SetSystemPrompt(string prompt)
+    public static void SetSystemPrompt(string prompt)
         => _systemPrompt = prompt;
-    public void SetPhasePrompt(PromptType key, string prompt)
+    public static void SetPhasePrompt(PromptType key, string prompt)
         => _promptByType[key] = prompt;
 
-    public string GenerateModelMessage(
+    public static string GenerateModelMessage(
         Machine machine,
         string userPrompt,
         bool enableThinking = false) {
@@ -52,7 +52,7 @@ public sealed class ModelPrompts {
         return sb.ToString();
     }
 
-    private string GetPrompt(Machine machine) {
+    private static string GetPrompt(Machine machine) {
 
         var (state, sub) = machine.GetActiveStates();
 

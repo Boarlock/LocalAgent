@@ -68,7 +68,7 @@ public partial class MainPage : ContentPage {
 
             using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
             using StreamReader reader = new(stream);
-            App.Prompts.SetSystemPrompt(await reader.ReadToEndAsync());
+            ModelPrompts.SetSystemPrompt(await reader.ReadToEndAsync());
         }
         catch (Exception ex) {
 
