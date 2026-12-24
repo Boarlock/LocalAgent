@@ -6,11 +6,6 @@ namespace LocalAgent.Core;
 
 public sealed class ModelLoader(string modelPath) : IDisposable {
 
-    public bool IsLoaded
-        => !_disposed &&
-        _weights is not null &&
-        _context is not null;
-
     public LLamaWeights Weights
         => _weights ?? throw new InvalidOperationException("Model is not loaded.");
     public LLamaContext Context
@@ -22,7 +17,8 @@ public sealed class ModelLoader(string modelPath) : IDisposable {
     private LLamaContext? _context;
 
     private bool _disposed;
-    private string ModelPath => modelPath;
+    private string ModelPath
+        => modelPath;
 
     public async Task LoadModel(
         uint contextSize,

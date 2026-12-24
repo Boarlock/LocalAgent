@@ -2,17 +2,27 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>LocalAgent.Core</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="LLamaSharp" Version="0.30.0" />
-    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="0.30.0" />
+    
+    <PackageReference
+      Include="LLamaSharp"
+      Version="0.30.0" />
+    <PackageReference
+      Include="LLamaSharp.Backend.Cpu"
+      Version="0.30.0" />
+    
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\lib\LocalAgent.StateMachine\StateMachine.csproj" />
+    
+    <ProjectReference
+      Include="..\..\lib\LocalAgent.StateMachine\StateMachine.csproj" />
+    
   </ItemGroup>
 
 </Project>

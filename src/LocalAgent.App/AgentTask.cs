@@ -207,26 +207,6 @@ public sealed class AgentTask {
         }
     }
 
-    private (State, EnumKey) AddState(StatesEnum stateEnum) {
-
-        State state = Machine.CreateState(stateEnum);
-        EnumKey stateKey = EnumKey.Create(stateEnum);
-        States.Add(stateKey, state);
-        return (state, stateKey);
-    }
-
-    private (SubState, SubstateKey) AddSubState<TKey>(
-        State parent,
-        EnumKey parentKey,
-        TKey subEnum)
-        where TKey : struct, Enum {
-
-        SubState sub = parent.CreateState(subEnum);
-        SubstateKey subKey = new(EnumKey.Create(subEnum), parentKey);
-        SubStates.Add(subKey, sub);
-        return (sub, subKey);
-    }
-
     public static OperationResult GetOperationResult(System.Exception ex)
         => ex switch {
 
