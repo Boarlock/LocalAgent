@@ -172,6 +172,21 @@ public sealed class AgentTask {
         finally { /*report, audit log, clear Temp / Read(was Completing) */ }
     }
 
+    private Task<StatesEnum> Decide(CancellationToken token)
+        => throw new NotImplementedException();
+
+    private Task<StatesEnum> Execute(CancellationToken token)
+        => throw new NotImplementedException();
+
+    private Task<StatesEnum> Compose(CancellationToken token)
+        => throw new NotImplementedException();
+
+    private Task<StatesEnum> AwaitApproval(CancellationToken token)
+        => throw new NotImplementedException();
+
+    private Task<StatesEnum> AwaitClarification(CancellationToken token)
+        => throw new NotImplementedException();
+
     private void Go(StatesEnum next)
         => Machine.TransitionState(Machine.GetState(next));
 
