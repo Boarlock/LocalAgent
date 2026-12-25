@@ -4,30 +4,36 @@ using System.Text;
 
 namespace LocalAgent.Core;
 
-public sealed class ModelLoader(string modelPath) : IDisposable {
+public sealed class ModelLoader(string modelDir) : IDisposable {
 
-    public LLamaWeights Weights
-        => _weights ?? throw new InvalidOperationException("Model is not loaded.");
-    public LLamaContext Context
-        => _context ?? throw new InvalidOperationException("Context is not created.");
+    public ModelEntry? Loaded
+        => _loaded;
+    public LLamaWeights? Weights
+        => _weights;
+    public LLamaContext? Context
+        => _context;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    private ModelEntry? _loaded;
     private LLamaWeights? _weights;
     private LLamaContext? _context;
 
     private bool _disposed;
-    private string ModelPath
-        => modelPath;
+    private readonly string _modelDir = modelDir;
 
     public async Task LoadModel(
-        uint contextSize,
+        ModelEntry modelEntry,
         CancellationToken cancellationToken) {
 
         ObjectDisposedException.ThrowIf(_disposed, this);
+        string modelPath = Path.Combine(_modelDir, modelEntry.FileName);
 
-        if (string.IsNullOrWhiteSpace(ModelPath) || !File.Exists(ModelPath))
-            throw new FileNotFoundException("GGUF model file was not found.", ModelPath);
+        if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
+            throw new FileNotFoundException("GGUF model file was not found.", modelPath);
+
+        if (new FileInfo(modelPath).Length != modelEntry.SizeBytes)
+            throw new InvalidDataException("Model file size doesn't match the catalog. Download it again.");
 
         await _gate.WaitAsync(cancellationToken);
 
@@ -36,9 +42,9 @@ public sealed class ModelLoader(string modelPath) : IDisposable {
             ObjectDisposedException.ThrowIf(_disposed, this);
             DisposeCore();
 
-            var parameters = new ModelParams(ModelPath) {
+            var parameters = new ModelParams(modelPath) {
 
-                ContextSize = contextSize,
+                ContextSize = modelEntry.Profile.ContextSize,
                 GpuLayerCount = 0 // Android CPU backend runs layers on CPU
             };
 
@@ -53,6 +59,7 @@ public sealed class ModelLoader(string modelPath) : IDisposable {
                 context = weights.CreateContext(parameters);
                 cancellationToken.ThrowIfCancellationRequested();
 
+                _loaded = modelEntry;
                 _weights = weights;
                 _context = context;
             }
@@ -192,5 +199,7 @@ public sealed class ModelLoader(string modelPath) : IDisposable {
 
         _weights?.Dispose();
         _weights = null;
+
+        _loaded = null;
     }
 }

@@ -57,7 +57,16 @@ public partial class MainPage : ContentPage {
 
     public void OnCancel(object? sender, EventArgs e) => App.Cancel();
 
-    public async void OnLoadModel(object? sender, EventArgs e) {
+    public async void OnLoadQwen35_2B(object? sender, EventArgs e)
+        => await OnLoadModel(ModelCatalog.Qwen35_2B);
+
+    public async void OnLoadQwen35_4B(object? sender, EventArgs e)
+        => await OnLoadModel(ModelCatalog.Qwen35_4B);
+
+    public async void OnLoadQwen35_9B(object? sender, EventArgs e)
+        => await OnLoadModel(ModelCatalog.Qwen35_9B);
+
+    public async Task OnLoadModel(ModelEntry modelEntry) {
 
         if (IsWorking)
             return;
@@ -65,7 +74,7 @@ public partial class MainPage : ContentPage {
         IsWorking = true;
         LoadedSuccessfully = false;
         Status = "Loading model…";
-        
+
         try {
 
             using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
@@ -82,7 +91,7 @@ public partial class MainPage : ContentPage {
         try {
 
             await Permissions.RequestAsync<Permissions.PostNotifications>();
-            var result = await App.LoadModelRequest();
+            var result = await App.LoadModelRequest(modelEntry);
 
             if (!result)
                 return;
@@ -97,7 +106,7 @@ public partial class MainPage : ContentPage {
         }
         catch (System.Exception ex) {
 
-            Status = $"Model load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath()}";
+            Status = $"Model load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath(modelEntry)}";
         }
         finally {
 
@@ -119,9 +128,9 @@ public partial class MainPage : ContentPage {
         try {
 
             await Permissions.RequestAsync<Permissions.PostNotifications>();
-            await App.TaskStartRequest(Prompt.Text);
+            bool started = await App.TaskStartRequest(Prompt.Text);
 
-            Status = "Finished task ";
+            Status = started ? "Finished task" : "Task not started";
         }
         catch (System.OperationCanceledException) {
 
@@ -157,9 +166,9 @@ public partial class MainPage : ContentPage {
             OnPropertyChanged(nameof(PromptingAvailable));
     }
 
-    private string DiagnoseModelPath() {
+    private string DiagnoseModelPath(ModelEntry modelEntry) {
 
-        string modelPath = App.ModelPath;
+        string modelPath = Path.Combine(App.ModelDir, modelEntry.FileName);
 
         var dir = Path.GetDirectoryName(modelPath);
         var sb = new System.Text.StringBuilder();

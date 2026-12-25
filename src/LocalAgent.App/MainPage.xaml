@@ -9,9 +9,21 @@
         VerticalOptions="Center">
         
         <Button
-            Text="Load Model"
+            Text="Load Qwen3.5-2B"
             FontFamily="RobotoRegular"
-            Clicked="OnLoadModel"
+            Clicked="OnLoadQwen35_2B"
+            IsEnabled="{Binding IsNotWorking}" />
+
+        <Button
+            Text="Load Qwen3.5-4B"
+            FontFamily="RobotoRegular"
+            Clicked="OnLoadQwen35_4B"
+            IsEnabled="{Binding IsNotWorking}" />
+
+        <Button
+            Text="Load Qwen3.5-9B"
+            FontFamily="RobotoRegular"
+            Clicked="OnLoadQwen35_9B"
             IsEnabled="{Binding IsNotWorking}" />
 
         <ActivityIndicator

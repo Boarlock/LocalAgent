@@ -11,7 +11,8 @@ public sealed class AgentTask {
 
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
-    public Machine Machine { get; } = new(); // one StateMachine instance per task
+    public Machine Machine { get; } = new();
+    public ModelEntry ModelInfo { get; }
 
     public AgentDocumentIndex Documents { get; } = new();
     public AgentTaskDocumentCacher Cacher { get; }
@@ -26,8 +27,12 @@ public sealed class AgentTask {
     private StatesEnum Phase
         => (StatesEnum)Machine.CurrentState!.Key.Value;
 
-    public AgentTask(string tempDir, string userPrompt) {
+    public AgentTask(
+        ModelEntry modelInfo,
+        string tempDir,
+        string userPrompt) {
 
+        ModelInfo = modelInfo;
         Cacher = new(Documents);
         Tools = new(Documents, tempDir);
 
