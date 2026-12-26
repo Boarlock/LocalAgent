@@ -32,6 +32,10 @@ public enum OperationResult {
 
     Ok,
 
+    // LLamaSharp failures
+    DecodingFailed,
+    ContextOverflow,
+
     // Validation & bad calls (before anything runs)
     UnknownTool,            // tool name not in the allowed set
     InvalidArguments,       // missing / wrong-typed / malformed args

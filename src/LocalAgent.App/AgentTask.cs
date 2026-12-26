@@ -1,3 +1,4 @@
+using LLama.Exceptions;
 using LocalAgent.StateMachine;
 using System.Diagnostics;
 using System.Text;
@@ -8,6 +9,8 @@ public readonly record struct OperationOutcome<T>(OperationResult Result, T? Val
 public readonly record struct SubstateKey(EnumKey Key, EnumKey Parent);
 
 public sealed class AgentTask {
+
+    public App App { get; }
 
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
@@ -26,15 +29,17 @@ public sealed class AgentTask {
 
     private StatesEnum Phase
         => (StatesEnum)Machine.CurrentState!.Key.Value;
+    private CancellationToken Token;
 
     public AgentTask(
+        App app,
         ModelEntry modelInfo,
-        string tempDir,
         string userPrompt) {
 
+        App = app;
         ModelInfo = modelInfo;
         Cacher = new(Documents);
-        Tools = new(Documents, tempDir);
+        Tools = new(Documents, app.TempDir);
 
         UserPrompt = userPrompt;
 
@@ -80,8 +85,6 @@ public sealed class AgentTask {
         return sb.ToString();
     }
 
-    // Cancellation and out-of-memory. A caller walking many items (the cache walk) passes
-    // rethrowAbort so these stop the whole walk instead of becoming one item's result.
     public static bool IsAbort(System.Exception ex)
         => ex is System.OutOfMemoryException
             or Java.Lang.OutOfMemoryError
@@ -89,7 +92,6 @@ public sealed class AgentTask {
             or Android.OS.OperationCanceledException
             or Java.Util.Concurrent.CancellationException;
 
-    // Work that produces a value: Ok + value, or the mapped failure + default.
     public static OperationOutcome<T> Guard<T>(
         Func<T> work,
         bool rethrowAbort = false) {
@@ -101,8 +103,6 @@ public sealed class AgentTask {
         }
     }
 
-    // Work that decides its own soft result (e.g. "cursor was null" -> ProviderUnavailable),
-    // and only throws for real exceptions, which are mapped here.
     public static OperationResult GuardResult(
         Func<OperationResult> work,
         bool rethrowAbort = false) {
@@ -139,10 +139,14 @@ public sealed class AgentTask {
     public async Task StartTask(CancellationToken token) {
 
         Machine.StartState(StatesEnum.Deciding);
+        Token = token;
 
         try {
 
-            while (Phase is not (StatesEnum.Done or StatesEnum.Failed or StatesEnum.Cancelled)) {
+            while (Phase is not (
+                StatesEnum.Done or
+                StatesEnum.Failed or
+                StatesEnum.Cancelled)) {
 
                 token.ThrowIfCancellationRequested();
 
@@ -170,6 +174,26 @@ public sealed class AgentTask {
             throw;
         }
         finally { /*report, audit log, clear Temp / Read(was Completing) */ }
+    }
+
+    public async Task<OperationOutcome<string>> PromptModel(bool errorRetry) {
+
+        bool think = Phase is StatesEnum.Deciding && ModelInfo.Profile.ThinkOnDecide;
+
+        string modelPrompt = ModelPrompts.GenerateModelMessage(
+            machine: Machine,
+            userPrompt: UserPrompt,
+            enableThinking: think,
+            errorRetry: errorRetry);
+
+        return await GuardAsync<string>(async () => {
+
+            return await App.PromptModelRequest(
+                modelPrompt: modelPrompt,
+                temperature: 0f,
+                maxTokens: 0,
+                token: Token);
+        });
     }
 
     private Task<StatesEnum> Decide(CancellationToken token)
@@ -229,6 +253,12 @@ public sealed class AgentTask {
 
     public static OperationResult GetOperationResult(System.Exception ex)
         => ex switch {
+
+        // LLamaSharp errors
+        LLama.Exceptions.LLamaDecodeError
+            => OperationResult.DecodingFailed,
+        LLama.Exceptions.ContextOverflowException
+            => OperationResult.ContextOverflow,
 
         // Access & permissions
         System.Security.SecurityException or

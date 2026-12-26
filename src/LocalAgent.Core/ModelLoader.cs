@@ -1,5 +1,6 @@
 using LLama;
 using LLama.Common;
+using LLama.Sampling;
 using System.Text;
 
 namespace LocalAgent.Core;
@@ -10,14 +11,14 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
         => _loaded;
     public LLamaWeights? Weights
         => _weights;
-    public LLamaContext? Context
-        => _context;
+    public StatelessExecutor? Executor
+        => _executor;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private ModelEntry? _loaded;
     private LLamaWeights? _weights;
-    private LLamaContext? _context;
+    private StatelessExecutor? _executor;
 
     private bool _disposed;
     private readonly string _modelDir = modelDir;
@@ -49,23 +50,20 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
             };
 
             LLamaWeights? weights = null;
-            LLamaContext? context = null;
 
             try {
 
                 weights = await LLamaWeights.LoadFromFileAsync(parameters, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                context = weights.CreateContext(parameters);
+                _executor = new StatelessExecutor(weights, parameters);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 _loaded = modelEntry;
                 _weights = weights;
-                _context = context;
             }
             catch {
 
-                context?.Dispose();
                 weights?.Dispose();
                 throw;
             }
@@ -76,9 +74,9 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
         }
     }
 
-    // special defaults to true, control tokens are counted as
-    // controls and not data i.e <|im_start|>system is not text
-    public int CountTokens(string text, bool special = true) {
+    public int CountTokens(
+        string text,
+        bool special = true) {
 
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -170,6 +168,39 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
         return span[..low];
     }
 
+    public async Task<string> GenerateAsync(
+        string prompt,
+        float temperature,
+        int maxTokens,
+        CancellationToken token) {
+
+        await _gate.WaitAsync(token);
+
+        try {
+
+            var executor = _executor
+                ?? throw new InvalidOperationException("Model is not loaded");
+
+            var options = new InferenceParams {
+
+                MaxTokens = maxTokens,
+                SamplingPipeline = new DefaultSamplingPipeline {
+
+                    Temperature = temperature
+                }
+            };
+
+            var output = new StringBuilder();
+
+            await foreach (string piece in executor.InferAsync(prompt, options, token))
+                output.Append(piece);
+
+            token.ThrowIfCancellationRequested();
+            return output.ToString();
+        }
+        finally { _gate.Release(); }
+    }
+
     public void Dispose() {
 
         if (_disposed)
@@ -194,12 +225,10 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
 
     private void DisposeCore() {
 
-        _context?.Dispose();
-        _context = null;
-
         _weights?.Dispose();
-        _weights = null;
 
+        _weights = null;
+        _executor = null;
         _loaded = null;
     }
 }

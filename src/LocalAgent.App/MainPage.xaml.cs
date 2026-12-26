@@ -79,9 +79,8 @@ public partial class MainPage : ContentPage {
 
             await Permissions.RequestAsync<Permissions.PostNotifications>();
             var result = await App.LoadModelRequest(modelEntry);
-            ModelPrompts.ThinkingEnabled = modelEntry.Profile.ThinkOnDecide;
 
-            if (!result || !ModelPrompts.PromptInit)
+            if (!result)
                 throw new InvalidOperationException("Could not load model or prompt.");
 
             Status = "Loaded successfully";

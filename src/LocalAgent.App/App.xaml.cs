@@ -11,15 +11,22 @@ public partial class App : Application {
     public Task<bool> LoadModelRequest(ModelEntry modelEntry)
         => StartJob(token => Loader.LoadModel(modelEntry, token));
 
-    public Task<bool> TaskStartRequest(string prompt) {
+    public Task<bool> TaskStartRequest(string userPrompt) {
 
         if (Loader.Loaded is not { } modelInfo)
             return Task.FromResult(false);
 
-        var task = new AgentTask(modelInfo, TempDir, prompt);
+        var task = new AgentTask(this, modelInfo, userPrompt);
         Tasks.Add(task);
         return StartJob(token => task.StartTask(token));
     }
+
+    public async Task<string> PromptModelRequest(
+        string modelPrompt,
+        float temperature,
+        int maxTokens,
+        CancellationToken token)
+        => await Loader.GenerateAsync(modelPrompt, temperature, maxTokens, token);
 
     public void Cancel()
         => Job?.Cancel();
