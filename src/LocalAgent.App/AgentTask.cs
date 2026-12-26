@@ -186,18 +186,17 @@ public sealed class AgentTask {
             enableThinking: think,
             errorRetry: errorRetry);
 
-        return await GuardAsync<string>(async () => {
-
-            return await App.PromptModelRequest(
-                modelPrompt: modelPrompt,
-                temperature: 0f,
-                maxTokens: 0,
-                token: Token);
-        });
+        return await GuardAsync<string>(()
+            => App.PromptModelRequest(modelPrompt, temperature: 0f, maxTokens: 256, token: Token),
+            rethrowAbort: true);
     }
 
-    private Task<StatesEnum> Decide(CancellationToken token)
-        => throw new NotImplementedException();
+    private async Task<StatesEnum> Decide(CancellationToken token) {
+
+        await PromptModel(false);
+
+        return StatesEnum.Done;
+    }
 
     private Task<StatesEnum> Execute(CancellationToken token)
         => throw new NotImplementedException();

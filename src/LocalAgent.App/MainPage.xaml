@@ -3,55 +3,66 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
-    <VerticalStackLayout
-        Padding="24"
-        Spacing="16"
-        VerticalOptions="Center">
+    <ScrollView HeightRequest="300">
         
-        <Button
-            Text="Load Qwen3.5-2B"
-            FontFamily="RobotoRegular"
-            Clicked="OnLoadQwen35_2B"
-            IsEnabled="{Binding IsNotWorking}" />
+        <VerticalStackLayout
+            Padding="24"
+            Spacing="16"
+            VerticalOptions="Center">
+        
+            <Button
+                Text="Load Qwen3.5-2B"
+                FontFamily="RobotoRegular"
+                Clicked="OnLoadQwen35_2B"
+                IsEnabled="{Binding IsNotWorking}" />
 
-        <Button
-            Text="Load Qwen3.5-4B"
-            FontFamily="RobotoRegular"
-            Clicked="OnLoadQwen35_4B"
-            IsEnabled="{Binding IsNotWorking}" />
+            <Button
+                Text="Load Qwen3.5-4B"
+                FontFamily="RobotoRegular"
+                Clicked="OnLoadQwen35_4B"
+                IsEnabled="{Binding IsNotWorking}" />
 
-        <Button
-            Text="Load Qwen3.5-9B"
-            FontFamily="RobotoRegular"
-            Clicked="OnLoadQwen35_9B"
-            IsEnabled="{Binding IsNotWorking}" />
+            <Button
+                Text="Load Qwen3.5-9B"
+                FontFamily="RobotoRegular"
+                Clicked="OnLoadQwen35_9B"
+                IsEnabled="{Binding IsNotWorking}" />
 
-        <ActivityIndicator
-            IsRunning="{Binding IsWorking}"
-            IsVisible="{Binding IsWorking}"
-            HorizontalOptions="Center" />
+            <ActivityIndicator
+                IsRunning="{Binding IsWorking}"
+                IsVisible="{Binding IsWorking}"
+                HorizontalOptions="Center" />
 
-        <Label
-            Text="{Binding Status}"
-            FontFamily="RobotoRegular"
-            HorizontalTextAlignment="Center" />
+            <Label
+                Text="{Binding Status}"
+                FontFamily="RobotoRegular"
+                HorizontalTextAlignment="Center" />
 
-        <Entry
-            x:Name="Prompt"
-            Placeholder="Enter text here.."
-            FontFamily="RobotoRegular" />
+            <Entry
+                x:Name="Prompt"
+                Placeholder="Enter text here.."
+                FontFamily="RobotoRegular" />
 
-        <Button
-            Text="Start Task"
-            FontFamily="RobotoRegular"
-            Clicked="OnTaskStart"
-            IsEnabled="{Binding PromptingAvailable}" />
+            <Button
+                Text="Start Task"
+                FontFamily="RobotoRegular"
+                Clicked="OnTaskStart"
+                IsEnabled="{Binding PromptingAvailable}" />
 
-        <Button
-            Text="Cancel"
-            Clicked="OnCancel"
-            IsVisible="{Binding IsWorking}" />
+            <Button
+                Text="Cancel"
+                FontFamily="RobotoRegular"
+                BackgroundColor="Red"
+                Clicked="OnCancel"
+                IsVisible="{Binding IsWorking}" />
 
-    </VerticalStackLayout>
+            <Editor
+                Text="{Binding Output}"
+                FontFamily="RobotoRegular"
+                IsReadOnly="True" />
+
+        </VerticalStackLayout>
+        
+    </ScrollView>
 
 </ContentPage>

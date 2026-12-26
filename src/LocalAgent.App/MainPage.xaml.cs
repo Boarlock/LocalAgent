@@ -18,6 +18,12 @@ public partial class MainPage : ContentPage {
         private set => SetProperty(ref _status, value);
     }
 
+    public string Output {
+
+        get => _output;
+        private set => SetProperty(ref _output, value);
+    }
+
     public bool LoadedSuccessfully {
 
         get => _loadedSuccessfully;
@@ -42,6 +48,7 @@ public partial class MainPage : ContentPage {
     }
 
     private string _status = "Not loaded";
+    private string _output = "";
 
     private bool _isWorking;
     private bool _loadedSuccessfully;

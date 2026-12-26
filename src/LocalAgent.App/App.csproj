@@ -61,8 +61,7 @@
 
 	<ItemGroup>
     
-		<PackageReference Include="LLamaSharp.Backend.Cpu.Android" Version="1.1.2" />
-    
+		<PackageReference Include="LLamaSharp.Backend.Cpu.Android" Version="0.30.0" />
 		<PackageReference Include="Markitdown.CSharp" Version="1.0.2" />
     
     <!-- Package override dependencies for Markitdown due to vulnerabilities -->

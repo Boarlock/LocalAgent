@@ -32,8 +32,8 @@ public sealed class ModelPrompts {
         bool enableThinking,
         bool errorRetry) {
 
-        if (_systemPrompt == string.Empty)
-            return string.Empty;
+        if (string.IsNullOrEmpty(_systemPrompt))
+            throw new InvalidOperationException("Model prompt is not loaded");
 
         var sb = new StringBuilder();
         var (phasePrompt, errorPrompt) = GetStatePrompt(machine);
@@ -63,7 +63,7 @@ public sealed class ModelPrompts {
         var (state, sub) = machine.GetActiveStates();
 
         if (state is null || sub is null)
-            return (string.Empty, string.Empty);
+            throw new InvalidOperationException("Invalid state machine.");
 
         var key = new PhaseKey(state.Key, sub.Key);
 

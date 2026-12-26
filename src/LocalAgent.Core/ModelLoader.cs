@@ -56,11 +56,12 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
                 weights = await LLamaWeights.LoadFromFileAsync(parameters, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                _executor = new StatelessExecutor(weights, parameters);
+                var executor = new StatelessExecutor(weights, parameters);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                _loaded = modelEntry;
+                _executor = executor;
                 _weights = weights;
+                _loaded = modelEntry;
             }
             catch {
 
