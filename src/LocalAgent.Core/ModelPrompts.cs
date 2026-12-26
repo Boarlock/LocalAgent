@@ -8,7 +8,13 @@ public record PhaseKey(EnumKey? State, EnumKey? SubState);
 
 public sealed class ModelPrompts {
 
+    public static bool PromptInit
+        => ThinkingEnabled is not null &&
+            _systemPrompt is not null;
+
+    public static bool? ThinkingEnabled { get; set; }
     private static string? _systemPrompt;
+
     private static readonly Dictionary<PhaseKey, string> _phaseByType = [];
     private static readonly Dictionary<PhaseKey, string> _errorByType = [];
 
@@ -29,10 +35,9 @@ public sealed class ModelPrompts {
     public static string GenerateModelMessage(
         Machine machine,
         string userPrompt,
-        bool enableThinking = false,
         bool errorRetry = false) {
 
-        if (_systemPrompt is null)
+        if (_systemPrompt == string.Empty)
             return string.Empty;
 
         var sb = new StringBuilder();
@@ -51,8 +56,9 @@ public sealed class ModelPrompts {
         // Assistant turn header (optionally prefill empty think block for Qwen 3/3.5 non-thinking)
         sb.Append(ImStart).Append(AssistantRole).Append('\n');
 
-        if (!enableThinking)
-            sb.Append("<think>\n\n</think>\n");
+        sb.Append(ThinkingEnabled!.Value
+                ? "<think>\n"
+                : "<think>\n\n</think>\n\n");
 
         return sb.ToString();
     }

@@ -77,24 +77,12 @@ public partial class MainPage : ContentPage {
 
         try {
 
-            using Stream stream = await FileSystem.OpenAppPackageFileAsync("luna_system_prompt.txt");
-            using StreamReader reader = new(stream);
-            ModelPrompts.SetSystemPrompt(await reader.ReadToEndAsync());
-        }
-        catch (Exception ex) {
-
-            Status = $"System prompt load failed: {ex.GetType().Name}: {ex.Message}";
-            IsWorking = false;
-            return;
-        }
-
-        try {
-
             await Permissions.RequestAsync<Permissions.PostNotifications>();
             var result = await App.LoadModelRequest(modelEntry);
+            ModelPrompts.ThinkingEnabled = modelEntry.Profile.ThinkOnDecide;
 
-            if (!result)
-                return;
+            if (!result || !ModelPrompts.PromptInit)
+                throw new InvalidOperationException("Could not load model or prompt.");
 
             Status = "Loaded successfully";
             LoadedSuccessfully = true;
