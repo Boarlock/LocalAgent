@@ -5,12 +5,17 @@ namespace LocalAgent.App;
 
 public static class AppInitializer {
 
-    public static async Task<bool> InitializeAsync() {
+    public static async Task<InitializationStatus> InitializeAsync() {
 
-        if (await ReadAssetAsync("luna_system_prompt.txt") is not { } systemPrompt)
-            return false;
+        var status = InitializationStatus.Ok;
 
-        ModelPrompts.SetSystemPrompt(systemPrompt);
+        if (await ReadAssetAsync("luna_system_prompt.txt") is { } systemPrompt)
+            ModelPrompts.SetSystemPrompt(systemPrompt);
+        else {
+
+            status &= ~InitializationStatus.Ok;
+            status |= InitializationStatus.MissingSystemPrompt;
+        }
 
         foreach (var state in ModelStates.All) {
 
@@ -20,15 +25,29 @@ public static class AppInitializer {
 
             string name = state.ToString().ToLowerInvariant();
 
-            if (await ReadAssetAsync($"{name}_phase_prompt.txt") is not { } phasePrompt ||
-                await ReadAssetAsync($"{name}_error_prompt.txt") is not { } errorPrompt)
-                return false;
+            if (await ReadAssetAsync($"{name}_phase_prompt.txt") is { } phasePrompt)
+                ModelPrompts.SetPhasePrompt(key, phasePrompt);
+            else {
 
-            ModelPrompts.SetPhasePrompt(key, phasePrompt);
-            ModelPrompts.SetErrorPrompt(key, errorPrompt);
+                status &= ~InitializationStatus.Ok;
+                status |= InitializationStatus.MissingPhasePrompt;
+            }
+
+            if (await ReadAssetAsync($"{name}_error_prompt.txt") is { } errorPrompt)
+                ModelPrompts.SetErrorPrompt(key, errorPrompt);
+            else {
+
+                status &= ~InitializationStatus.Ok;
+                status |= InitializationStatus.MissingErrorPrompt;
+            }
         }
 
-        return true;
+        var permsStatus = await Permissions.RequestAsync<Permissions.PostNotifications>();
+
+        if (!permsStatus.HasFlag(PermissionStatus.Granted))
+            status |= InitializationStatus.NotificationPermissionNotGiven;
+
+        return status;
     }
 
     private static async Task<string?> ReadAssetAsync(string fileName) {

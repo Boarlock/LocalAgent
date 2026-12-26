@@ -1,6 +1,16 @@
 
 namespace LocalAgent.Core;
 
+[Flags]
+public enum InitializationStatus {
+
+    Ok = 0,
+    MissingSystemPrompt = 1,
+    MissingPhasePrompt = 2,
+    MissingErrorPrompt = 4,
+    NotificationPermissionNotGiven = 8
+}
+
 public enum RestoreType {
 
     Created,

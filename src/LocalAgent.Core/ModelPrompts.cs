@@ -1,10 +1,7 @@
-using LocalAgent.StateMachine;
 using System.Text;
 using Machine = LocalAgent.StateMachine.StateMachine;
 
 namespace LocalAgent.Core;
-
-public record PhaseKey(EnumKey? State, EnumKey? SubState);
 
 public sealed class ModelPrompts {
 

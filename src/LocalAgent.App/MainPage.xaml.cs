@@ -84,7 +84,6 @@ public partial class MainPage : ContentPage {
 
         try {
 
-            await Permissions.RequestAsync<Permissions.PostNotifications>();
             var result = await App.LoadModelRequest(modelEntry);
 
             if (!result)
@@ -113,16 +112,22 @@ public partial class MainPage : ContentPage {
         if (IsWorking)
             return;
 
-        if (string.IsNullOrWhiteSpace(Prompt.Text))
+        if (TextValidator.IsValidPrompt(Prompt.Text))
             return;
 
         IsWorking = true;
-        Status = "Running task…";
 
         try {
 
-            await Permissions.RequestAsync<Permissions.PostNotifications>();
-            bool started = await App.TaskStartRequest(Prompt.Text);
+            Output = "";
+
+            var progress = new Progress<AgentUpdate>(update => {
+
+                if (update.Status is not null) Status = update.Status;
+                if (update.Output is not null) Output = update.Output;
+            });
+
+            bool started = await App.TaskStartRequest(Prompt.Text, progress);
 
             Status = started ? "Finished task" : "Task not started";
         }

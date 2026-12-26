@@ -2,9 +2,7 @@ using Android.Content;
 using Android.Provider;
 using Java.Lang;
 using MarkItDown.CSharp;
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -22,9 +20,9 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
     private readonly string RestorePath = Path.Combine(tempDir, "Restore");
     private readonly string ReadFilesPath = Path.Combine(tempDir, "Read");
 
-    private static readonly Regex InvalidCharsRegex = new(@"[\\/:*?""<>|\p{Cc}]", RegexOptions.Compiled);
-
-    public async Task<OperationOutcome<string?>> ReadFile(int handleId) {
+    public async Task<OperationOutcome<string?>> ReadFile(
+        int handleId,
+        CancellationToken token) {
 
         var check = CheckFile(handleId);
 
@@ -44,11 +42,15 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
         var result = await AgentTask.GuardAsync<string?>(async () => {
 
+            token.ThrowIfCancellationRequested();
+
             // Guard handles the exception
             using Stream stream = resolver.OpenInputStream(doc.Document!)
                 ?? throw new Java.Lang.IllegalStateException("Input stream is null");
 
             using var converter = new Converter();
+
+            token.ThrowIfCancellationRequested();
 
             var result = await converter.ConvertStreamAsync(
                 stream,
@@ -74,14 +76,15 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
     public async Task<OperationResult> RenameFile(
         int handleId,
-        string name) {
+        string newName,
+        CancellationToken token) {
 
         var check = CheckFile(handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
 
-        if (ValidateFileName(name) is not { } newName)
+        if (!TextValidator.IsValidFileName(newName))
             return OperationResult.InvalidName;
 
         ContentResolver resolver = Application.Context.ContentResolver!
@@ -100,6 +103,8 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             if (save is not OperationResult.Ok)
                 return save;
+
+            token.ThrowIfCancellationRequested();
 
             // If this throws, the outcome is unknown, so the entry stays.
             var renamedUri = DocumentsContract.RenameDocument(
@@ -130,7 +135,8 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
     public async Task<OperationResult> MoveFile(
         int handleId,
-        string folderPath) {
+        string folderPath,
+        CancellationToken token) {
 
         var check = CheckFile(handleId);
 
@@ -171,6 +177,8 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             string newName = Path.GetFileName(newPath);
 
+            token.ThrowIfCancellationRequested();
+
             // If this throws, the outcome is unknown, so the entry stays.
             var movedUri = DocumentsContract.MoveDocument(
                 resolver,
@@ -194,7 +202,9 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         });
     }
 
-    public async Task<OperationResult> DeleteFile(int handleId) {
+    public async Task<OperationResult> DeleteFile(
+        int handleId,
+        CancellationToken token) {
 
         var check = CheckFile(handleId);
 
@@ -222,6 +232,8 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
                 return save;
             }
 
+            token.ThrowIfCancellationRequested();
+
             // If this throws, the outcome is unknown, so the entry and backup stay.
             if (!DocumentsContract.DeleteDocument(resolver, doc.Document!)) {
 
@@ -237,16 +249,18 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         });
     }
 
-    public async Task<OperationResult> CreateDirectory(string folderPath) {
+    public async Task<OperationResult> CreateDirectory(
+        string folderPath,
+        CancellationToken token) {
 
-        string bare = folderPath.Trim().TrimEnd('/');
-        int slash = bare.LastIndexOf('/');
+        string normalizedPath = folderPath.Trim().TrimEnd('/'); // Removes whitespace and trailing '/'
+        int lastSeperatorIndex = normalizedPath.LastIndexOf('/');
 
         // No slash means a new root, which only the user can grant
-        if (slash < 0)
+        if (lastSeperatorIndex < 0)
             return OperationResult.PathNotAllowed;
 
-        if (!Documents.TryGetByPath(bare[..slash], out var parent) || parent is null)
+        if (!Documents.TryGetByPath(normalizedPath[..lastSeperatorIndex], out var parent) || parent is null)
             return OperationResult.PathNotFound;
 
         if (parent.Result is not OperationResult.Ok)
@@ -255,7 +269,9 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (parent.Type is not AgentTask.DirectoryType)
             return OperationResult.NotADirectory;
 
-        if (ValidateFileName(bare[(slash + 1)..]) is not { } name)
+        string name = normalizedPath[(lastSeperatorIndex + 1)..];
+
+        if (!TextValidator.IsValidFileName(name))
             return OperationResult.InvalidName;
 
         string newPath = parent.Path + name + "/";
@@ -274,6 +290,8 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             if (save is not OperationResult.Ok)
                 return save;
+
+            token.ThrowIfCancellationRequested();
 
             // If this throws, the outcome is unknown, so the entry stays.
             var createdUri = DocumentsContract.CreateDocument(
@@ -409,22 +427,4 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
                 await File.WriteAllTextAsync(Path.Combine(path, $"{doc.Id}.txt"), text);
                 return OperationResult.Ok;
             });
-
-
-    private static string? ValidateFileName(string? fileName) {
-
-        if (string.IsNullOrWhiteSpace(fileName))
-            return null;
-
-        var trimmed = fileName.Trim();
-
-        if (trimmed is "." or ".." ||
-            InvalidCharsRegex.IsMatch(trimmed) ||
-            trimmed.EndsWith('.') ||
-            trimmed.EndsWith(' ') ||
-            Encoding.UTF8.GetByteCount(trimmed) > 255)
-            return null;
-
-        return trimmed;
-    }
 }

@@ -1,11 +1,17 @@
 using LLama;
 using LLama.Common;
+using LLama.Native;
 using LLama.Sampling;
 using System.Text;
+using System.Runtime.InteropServices;
 
-namespace LocalAgent.Core;
+namespace LocalAgent.App;
 
-public sealed class ModelLoader(string modelDir) : IDisposable {
+public sealed class ModelLink(string modelDir) : IDisposable {
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] // Matches C calling convention
+    [return: MarshalAs(UnmanagedType.I1)] // Return bool as a single byte
+    private delegate bool AbortCallback(IntPtr data);
 
     public ModelEntry? Loaded
         => _loaded;
@@ -46,7 +52,9 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
             var parameters = new ModelParams(modelPath) {
 
                 ContextSize = modelEntry.Profile.ContextSize,
-                GpuLayerCount = 0 // Android CPU backend runs layers on CPU
+                GpuLayerCount = 0, // Android CPU backend runs layers on CPU
+                Threads = 4,       // Might be modified later
+                BatchThreads = 4   // Used for reading the prompt
             };
 
             LLamaWeights? weights = null;
@@ -169,13 +177,18 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
         return span[..low];
     }
 
-    public async Task<string> GenerateAsync(
+    public async Task<OperationResult> GenerateAsync(
         string prompt,
         float temperature,
         int maxTokens,
-        CancellationToken token) {
+        CancellationToken token,
+        IProgress<AgentUpdate> progress) {
 
         await _gate.WaitAsync(token);
+
+        // Abort callback condition
+        AbortCallback abort = _
+            => token.IsCancellationRequested;
 
         try {
 
@@ -192,14 +205,33 @@ public sealed class ModelLoader(string modelDir) : IDisposable {
             };
 
             var output = new StringBuilder();
+            await using var pieces = executor.InferAsync(prompt, options, token).GetAsyncEnumerator(token);
+            var next = pieces.MoveNextAsync();
 
-            await foreach (string piece in executor.InferAsync(prompt, options, token))
-                output.Append(piece);
+            NativeApi.llama_set_abort_callback(
+                executor.Context.NativeHandle,
+                Marshal.GetFunctionPointerForDelegate(abort), // Memory address of delegate
+                IntPtr.Zero); // Optional data
+
+            while (await next) {
+
+                output.Append(pieces.Current);
+                progress.Report(new AgentUpdate(Output: output.ToString()));
+                next = pieces.MoveNextAsync();
+            }
 
             token.ThrowIfCancellationRequested();
-            return output.ToString();
+            return OperationResult.Ok;
         }
-        finally { _gate.Release(); }
+        catch (System.Exception ex) {
+
+            return ex.GetOperationResult();
+        }
+        finally {
+
+            GC.KeepAlive(abort);
+            _gate.Release();
+        }
     }
 
     public void Dispose() {

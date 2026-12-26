@@ -1,5 +1,3 @@
-
-using AndroidX.Startup;
 using System.Runtime.CompilerServices;
 
 namespace LocalAgent.App;
@@ -9,42 +7,52 @@ public partial class App : Application {
     public AgentJob? Job { get; private set; }
 
     public Task<bool> LoadModelRequest(ModelEntry modelEntry)
-        => StartJob(token => Loader.LoadModel(modelEntry, token));
+        => StartJob(token => Link.LoadModel(modelEntry, token));
 
-    public Task<bool> TaskStartRequest(string userPrompt) {
+    public Task<bool> TaskStartRequest(
+        string userPrompt,
+        IProgress<AgentUpdate> progress) {
 
-        if (Loader.Loaded is not { } modelInfo)
+        if (Link.Loaded is not { } modelInfo)
             return Task.FromResult(false);
 
-        var task = new AgentTask(this, modelInfo, userPrompt);
-        Tasks.Add(task);
-        return StartJob(token => task.StartTask(token));
+        CurrentTask = new AgentTask(this, modelInfo, userPrompt, progress);
+        return StartJob(token => CurrentTask.StartTask(token));
     }
 
-    public async Task<string> PromptModelRequest(
+    public async Task<OperationResult> PromptModelRequest(
         string modelPrompt,
         float temperature,
         int maxTokens,
-        CancellationToken token)
-        => await Loader.GenerateAsync(modelPrompt, temperature, maxTokens, token);
+        CancellationToken token,
+        IProgress<AgentUpdate> progress)
+        => await Link.GenerateAsync(modelPrompt, temperature, maxTokens, token, progress);
 
     public void Cancel()
         => Job?.Cancel();
 
-    public ModelLoader Loader { get; }
+    public ModelLink Link { get; }
     public ModelPrompts Prompts { get; } = new();
 
     public string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
     public string ModelDir { get; }
     public string TempDir { get; }
 
-    public List<AgentTask> Tasks { get; } = [];
+    public AgentTask? CurrentTask { get; private set; }
 
     private bool _initialized;
+    private bool _notifications;
+
     public bool Initialized {
 
         get => _initialized;
         private set => SetProperty(ref _initialized, value);
+    }
+
+    public bool Notifications {
+
+        get => _notifications;
+        private set => SetProperty(ref _notifications, value);
     }
 
     public static Uri[] PersistedUris
@@ -64,7 +72,7 @@ public partial class App : Application {
         ModelDir = modelsDir.FullName;
         TempDir = tempDir.FullName;
 
-        Loader = new(ModelDir);
+        Link = new(ModelDir);
 
         Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Read"));
         Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
@@ -80,7 +88,12 @@ public partial class App : Application {
         try {
 
             var result = await AppInitializer.InitializeAsync();
-            Initialized = result;
+
+            if (result.HasFlag(InitializationStatus.Ok))
+                Initialized = true;
+
+            if (result.HasFlag(InitializationStatus.NotificationPermissionNotGiven))
+                Notifications = false;
         }
         catch (Exception ex) {
 
