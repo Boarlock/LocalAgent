@@ -1,5 +1,6 @@
 using LocalAgent.StateMachine;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace LocalAgent.App;
 
@@ -22,15 +23,20 @@ public static class AppInitializer {
 
             string name = state.ToString().ToLowerInvariant();
 
-            if (await ReadAssetAsync($"{name}_phase_prompt.txt") is { } phasePrompt)
+            if (await ReadAssetAsync($"{name}.prompt") is { } prompt) {
+
+                string[] parts = TextValidator.PromptSectionRegex().Split(
+                    prompt.ReplaceLineEndings("\n"));
+
+                var phasePrompt = new PhasePrompt(
+                    parts[2],
+                    parts[4],
+                    parts.Length > 5 ? parts[6] : null);
+
                 ModelPrompts.SetPhasePrompt(key, phasePrompt);
+            }
             else
                 status |= InitializationStatus.MissingPhasePrompt;
-
-            if (await ReadAssetAsync($"{name}_error_prompt.txt") is { } errorPrompt)
-                ModelPrompts.SetErrorPrompt(key, errorPrompt);
-            else
-                status |= InitializationStatus.MissingErrorPrompt;
         }
 
         if (await Permissions.RequestAsync<Permissions.PostNotifications>() != PermissionStatus.Granted)

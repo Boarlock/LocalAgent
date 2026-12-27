@@ -181,6 +181,7 @@ public sealed class ModelLink(string modelDir) : IDisposable {
         string prompt,
         float temperature,
         int maxTokens,
+        string? grammar,
         CancellationToken token,
         IProgress<AgentUpdate> progress) {
 
@@ -195,13 +196,16 @@ public sealed class ModelLink(string modelDir) : IDisposable {
             var executor = _executor
                 ?? throw new InvalidOperationException("Model is not loaded");
 
+            using var sampler = new DefaultSamplingPipeline {
+
+                Temperature = temperature,
+                Grammar = grammar is null ? null : new Grammar(grammar, "root")
+            };
+
             var options = new InferenceParams {
 
                 MaxTokens = maxTokens,
-                SamplingPipeline = new DefaultSamplingPipeline {
-
-                    Temperature = temperature
-                }
+                SamplingPipeline = sampler
             };
 
             var output = new StringBuilder();

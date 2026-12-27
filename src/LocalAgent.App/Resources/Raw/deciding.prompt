@@ -1,3 +1,4 @@
+=== phase ===
 Phase: Deciding.
 
 Determine the next step needed to fulfill REQUEST.
@@ -26,3 +27,21 @@ mkdir <parent_folder_id> "<name>"
 
 Use IDs exactly as shown in DOCS. Use directory IDs for mov destinations and mkdir parents.
 
+=== error ===
+Your previous output was invalid. Read the error above and try again.
+Output ONLY valid calls, one per line: read, rename, move, delete, mkdir, answer, ask, or done.
+Put `answer` or `done` only on the last line, and `ask` only alone. No extra text.
+
+=== grammar ===
+root ::= ask | end | step+ end?
+step ::= (read | rename | mov | del | mkdir) "\n"
+read   ::= "read " file
+rename ::= "rename " file " " name
+mov   ::= "mov " file " " dir
+del ::= "del " file
+mkdir  ::= "mkdir " dir " " name
+ask  ::= "ask \"" [^"\n]+ "\""
+end  ::= "answer" | "done"
+name ::= "\"" [^"\\/:*?<>|\x00-\x1F]+ "\""
+file ::= {files}
+dir  ::= {dirs}

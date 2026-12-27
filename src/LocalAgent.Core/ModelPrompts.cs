@@ -6,8 +6,7 @@ namespace LocalAgent.Core;
 public sealed class ModelPrompts {
 
     private static string? _systemPrompt;
-    private static readonly Dictionary<PhaseKey, string> _phaseByType = [];
-    private static readonly Dictionary<PhaseKey, string> _errorByType = [];
+    private static readonly Dictionary<PhaseKey, PhasePrompt> _phaseByType = [];
 
     private const string SystemRole = "system";
     private const string UserRole = "user";
@@ -18,12 +17,10 @@ public sealed class ModelPrompts {
 
     public static void SetSystemPrompt(string prompt)
         => _systemPrompt = prompt;
-    public static void SetPhasePrompt(PhaseKey key, string prompt)
+    public static void SetPhasePrompt(PhaseKey key, PhasePrompt prompt)
         => _phaseByType[key] = prompt;
-    public static void SetErrorPrompt(PhaseKey key, string prompt)
-        => _errorByType[key] = prompt;
 
-    public static string GenerateModelMessage(
+    public static (string Prompt, string? Grammar) GenerateModelMessage(
         Machine machine,
         string prompt,
         bool enableThinking,
@@ -33,16 +30,16 @@ public sealed class ModelPrompts {
             throw new InvalidOperationException("Model prompt is not loaded");
 
         var sb = new StringBuilder();
-        var (phasePrompt, errorPrompt) = GetStatePrompt(machine);
+        var phasePrompt = GetStatePrompt(machine);
 
         // System turn
         sb.Append(ImStart).Append(SystemRole).Append('\n');
-        sb.Append(phasePrompt);
+        sb.Append(_systemPrompt).Append('\n').Append(phasePrompt.Phase.Trim());
         sb.Append(ImEnd).Append('\n');
 
         // User turn
         sb.Append(ImStart).Append(UserRole).Append('\n');
-        sb.Append((errorRetry) ? $"{prompt}\n{errorPrompt}" : prompt);
+        sb.Append((errorRetry) ? $"{prompt}\n{phasePrompt.Error}" : prompt);
         sb.Append(ImEnd).Append('\n');
 
         // Assistant turn header (optionally prefill empty think block for Qwen 3/3.5 non-thinking)
@@ -52,10 +49,10 @@ public sealed class ModelPrompts {
                 ? "<think>\n"
                 : "<think>\n\n</think>\n\n");
 
-        return sb.ToString();
+        return (sb.ToString(), enableThinking ? null : phasePrompt.Grammar);
     }
 
-    private static (string, string) GetStatePrompt(Machine machine) {
+    private static PhasePrompt GetStatePrompt(Machine machine) {
 
         var (state, sub) = machine.GetActiveStates();
 
@@ -64,10 +61,9 @@ public sealed class ModelPrompts {
 
         var key = new PhaseKey(state.Key, sub.Key);
 
-        if (!_phaseByType.TryGetValue(key, out string? phasePrompt) ||
-            !_errorByType.TryGetValue(key, out string? errorPrompt))
-            return (string.Empty, string.Empty);
+        if (!_phaseByType.TryGetValue(key, out PhasePrompt? prompt))
+            throw new InvalidOperationException("Phase prompt is not loaded.");
 
-        return ($"{_systemPrompt}\n{phasePrompt}", errorPrompt);
+        return prompt;
     }
 }

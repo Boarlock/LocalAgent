@@ -7,8 +7,7 @@ public enum InitializationStatus {
     Ok = 0,
     MissingSystemPrompt = 1,
     MissingPhasePrompt = 2,
-    MissingErrorPrompt = 4,
-    NotificationPermissionNotGiven = 8
+    NotificationPermissionNotGiven = 4
 }
 
 public enum RestoreType {

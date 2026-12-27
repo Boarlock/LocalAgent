@@ -133,19 +133,24 @@ public sealed class AgentTask {
 
         Progress.Report(new(Status: think ? "Thinking..." : "Working..."));
 
-        string modelPrompt = ModelPrompts.GenerateModelMessage(
+        var (modelPrompt, template) = ModelPrompts.GenerateModelMessage(
             machine: Machine,
             prompt: turn,
             enableThinking: think,
             errorRetry: errorRetry);
 
+        string? grammar = template?
+            .Replace("{files}", Ids(directories: false))
+            .Replace("{dirs}", Ids(directories: true));
+
         Step(CycleEnum.Generating);
 
         return await Guard<string?>.RunAsync(
             () => App.PromptModelRequest(
-                modelPrompt,
+                modelPrompt: modelPrompt,
                 temperature: 0f,
                 maxTokens: 256,
+                grammar: grammar,
                 token: Token,
                 progress: Progress),
             rethrowAbort: true);
@@ -184,6 +189,16 @@ public sealed class AgentTask {
 
         if (!state.StartState(step))
             state.TransitionState(state.GetState(step));
+    }
+
+    private string Ids(bool directories) {
+
+        string joined = string.Join(" | ", Documents.DocumentById.Values
+            .Where(d => d.Result is OperationResult.Ok
+                && (d.Type == DirectoryType) == directories)
+            .Select(d => $"\"{d.Id}\""));
+
+        return joined.Length > 0 ? joined : "\"0\""; // parser must reject 0
     }
 
     private void AppendManifest(

@@ -30,9 +30,10 @@ public partial class App : Application {
         string modelPrompt,
         float temperature,
         int maxTokens,
+        string? grammar,
         CancellationToken token,
         IProgress<AgentUpdate> progress)
-        => await Link.GenerateAsync(modelPrompt, temperature, maxTokens, token, progress);
+        => await Link.GenerateAsync(modelPrompt, temperature, maxTokens, grammar, token, progress);
 
     public void Cancel()
         => Job?.Cancel();

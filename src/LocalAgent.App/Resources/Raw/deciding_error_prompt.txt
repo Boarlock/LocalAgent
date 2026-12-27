@@ -1,3 +1,0 @@
-Your previous output was invalid. Read the error above and try again.
-Output ONLY valid calls, one per line: read, rename, move, delete, mkdir, answer, ask, or done.
-Put `answer` or `done` only on the last line, and `ask` only alone. No extra text.

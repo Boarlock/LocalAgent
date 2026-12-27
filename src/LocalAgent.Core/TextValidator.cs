@@ -15,6 +15,9 @@ public partial class TextValidator {
     [GeneratedRegex(@"<\|[a-z0-9_]+\|>")]
     private static partial Regex InvalidPromptTokensRegex();
 
+    [GeneratedRegex(@"^=== (\w+) ===$", RegexOptions.Multiline)]
+    public static partial Regex PromptSectionRegex();
+
     public static bool IsValidFileName(string input)
         => !string.IsNullOrWhiteSpace(input)
             && input is not ("." or "..")
