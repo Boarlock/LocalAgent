@@ -16,6 +16,12 @@ A local AI agent for Android, built with .NET MAUI. The model runs entirely on t
 
 Early development. The model loads on device and can output tool calls. The state machine and directory caching are in place, and the planning / execution loop is being built. Expect some things to change.
 
-## License
+## Legal and privacy
 
-No license yet — all rights reserved for now.
+The app's own source code is proprietary; see [LICENSE](LICENSE). Third-party
+software and model terms are separate; see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+The [privacy policy](docs/PRIVACY-POLICY.md) is a draft for review, not yet a
+published Play Store policy. Replace its placeholders and verify it against
+the release behavior before publishing the app.
