@@ -20,7 +20,7 @@ public partial class App : Application {
         return StartJob(token => CurrentTask.StartTask(token));
     }
 
-    public async Task<OperationResult> PromptModelRequest(
+    public async Task<OperationOutcome<string?>> PromptModelRequest(
         string modelPrompt,
         float temperature,
         int maxTokens,

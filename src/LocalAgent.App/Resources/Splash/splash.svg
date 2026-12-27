@@ -1,17 +1,22 @@
-
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<svg
+	xmlns="http://www.w3.org/2000/svg"
+	width="512"
+	height="512"
+	viewBox="0 0 512 512">
 
   <!-- Background -->
   <rect width="512" height="512" fill="#080F1D"></rect>
 
   <!-- Crescent moon -->
-  <path d="M 286 82
-       A 150 150 0 1 0 430 286
-       A 119 119 0 0 1 286 82 Z" fill="#75C8FF"></path>
+  <path d="M 286 82 A 150 150 0 1 0 430 286 A 119 119 0 0 1 286 82 Z" fill="#75C8FF"></path>
 
   <!-- Neural connections -->
-  <g fill="none" stroke="#B8E7FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-
+  <g  fill="none"
+	  stroke="#B8E7FF"
+	  stroke-width="5"
+	  stroke-linecap="round"
+	  stroke-linejoin="round">
+	  
     <path d="M 160 255 L 210 215 L 255 250 L 310 190"></path>
     <path d="M 210 215 L 215 290 L 255 250"></path>
     <path d="M 255 250 L 310 305 L 350 270"></path>
@@ -29,13 +34,6 @@
   </g>
 
   <!-- Small star -->
-  <path d="M 390 105
-       L 398 128
-       L 421 136
-       L 398 144
-       L 390 167
-       L 382 144
-       L 359 136
-       L 382 128 Z" fill="#FFFFFF"></path>
+  <path d="M 390 105 L 398 128 L 421 136 L 398 144 L 390 167 L 382 144 L 359 136 L 382 128 Z" fill="#FFFFFF"></path>
 
 </svg>

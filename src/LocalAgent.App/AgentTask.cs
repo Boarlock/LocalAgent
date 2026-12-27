@@ -22,6 +22,7 @@ public sealed class AgentTask {
 
     public bool CachedDocs { get; private set; }
     public bool CacheIncomplete { get; private set; }
+    public string ModelReply { get; private set; }
 
     public const string DirectoryType = "directory";
 
@@ -176,7 +177,7 @@ public sealed class AgentTask {
         finally { /*report, audit log, clear Temp / Read(was Completing) */ }
     }
 
-    public async Task<OperationResult> PromptModel(bool errorRetry) {
+    public async Task<OperationOutcome<string?>> PromptModel(bool errorRetry) {
 
         bool think = Phase is StatesEnum.Deciding && ModelInfo.Profile.ThinkOnDecide;
 
@@ -191,8 +192,13 @@ public sealed class AgentTask {
 
         Step(CycleEnum.Generating);
 
-        return await GuardResultAsync(()
-            => App.PromptModelRequest(modelPrompt, temperature: 0f, maxTokens: 256, token: Token, progress: Progress),
+        return await GuardAsync<string?>(
+            () => App.PromptModelRequest(
+                modelPrompt,
+                temperature: 0f,
+                maxTokens: 256,
+                token: Token,
+                progress: Progress),
             rethrowAbort: true);
     }
 
@@ -200,7 +206,10 @@ public sealed class AgentTask {
 
         var result = await PromptModel(false);
 
-        return OperationResultToPhase(result);
+        if (result.Value is not { } reply)
+            return BadOperationResultToPhase(result.Result);
+
+        ModelReply = reply;
     }
 
     private Task<StatesEnum> Execute()
@@ -255,11 +264,10 @@ public sealed class AgentTask {
         }
     }
 
-    private static StatesEnum OperationResultToPhase(OperationResult result)
+    private static StatesEnum BadOperationResultToPhase(OperationResult result)
         => result switch {
 
             OperationResult.Cancelled => StatesEnum.Cancelled,
-            OperationResult.Ok => StatesEnum.Done,
             _ => StatesEnum.Failed
     };
 }

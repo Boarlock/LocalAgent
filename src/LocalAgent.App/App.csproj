@@ -59,9 +59,12 @@
 		<ProjectReference Include="..\LocalAgent.Core\Core.csproj" />
 	</ItemGroup>
 
+  <ItemGroup>
+    <!-- Built on llama.cpp commit 1579b025 -->
+    <AndroidNativeLibrary Include="lib\arm64-v8a\*.so" />
+  </ItemGroup>
+
 	<ItemGroup>
-    
-		<PackageReference Include="LLamaSharp.Backend.Cpu.Android" Version="1.1.2" />
 		<PackageReference Include="Markitdown.CSharp" Version="1.0.2" />
     
     <!-- Package override dependencies for Markitdown due to vulnerabilities -->
@@ -72,11 +75,6 @@
 		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
     
-	</ItemGroup>
-
-	<ItemGroup>
-		<!-- The package also includes these native libraries as Content. Android packages them via AndroidNativeLibrary. -->
-		<Content Remove="$(NuGetPackageRoot)llamasharp.backend.cpu.android\1.1.2\build\netstandard2.0\..\..\LLamaSharpRuntimes\**\*.so" />
 	</ItemGroup>
 
 </Project>
