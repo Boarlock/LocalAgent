@@ -25,7 +25,7 @@ public sealed class ModelPrompts {
 
     public static string GenerateModelMessage(
         Machine machine,
-        string userPrompt,
+        string prompt,
         bool enableThinking,
         bool errorRetry) {
 
@@ -42,7 +42,7 @@ public sealed class ModelPrompts {
 
         // User turn
         sb.Append(ImStart).Append(UserRole).Append('\n');
-        sb.Append((errorRetry) ? $"{userPrompt}\n{errorPrompt}" : userPrompt);
+        sb.Append((errorRetry) ? $"{prompt}\n{errorPrompt}" : prompt);
         sb.Append(ImEnd).Append('\n');
 
         // Assistant turn header (optionally prefill empty think block for Qwen 3/3.5 non-thinking)

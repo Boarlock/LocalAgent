@@ -40,7 +40,7 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
             // The root's OWN row (not its children): name and mime type.
             // Cancel / out-of-memory are rethrown so the whole walk stops.
 
-            OperationResult result = AgentTask.GuardResult( () => {
+            OperationResult result = Guard.Run( () => {
 
                 string treeDocId = DocumentsContract.GetTreeDocumentId(treeUri)!;
                 Uri? docUri = DocumentsContract.BuildDocumentUriUsingTree(treeUri, treeDocId);
@@ -113,7 +113,7 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
 
         try {
 
-            listResult = AgentTask.GuardResult(() => {
+            listResult = Guard.Run(() => {
 
                 string parentDocId = DocumentsContract.GetDocumentId(parent.Document)!;
                 Uri? childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, parentDocId);
@@ -175,7 +175,7 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
                 return OperationResult.Ok;
             }, rethrowAbort: true);
         }
-        catch (System.Exception ex) when (AgentTask.IsAbort(ex)) {
+        catch (System.Exception ex) when (App.IsAbort(ex)) {
 
             // Marker (below) says Cancelled / OutOfMemory, then the abort keeps unwinding.
             listResult = ex.GetOperationResult();

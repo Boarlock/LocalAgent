@@ -22,7 +22,7 @@ public sealed class AgentTask {
 
     public bool CachedDocs { get; private set; }
     public bool CacheIncomplete { get; private set; }
-    public string ModelReply { get; private set; }
+    public string? ModelReply { get; private set; }
 
     public const string DirectoryType = "directory";
 
@@ -61,7 +61,7 @@ public sealed class AgentTask {
 
             Cacher.CacheEnumeratedDirectories(clearRestoredEntries);
         }
-        catch (System.Exception ex) when (IsAbort(ex)) {
+        catch (System.Exception ex) when (App.IsAbort(ex)) {
 
             CacheIncomplete = true;
             Debug.WriteLine($"Document caching aborted: {ex}");
@@ -86,68 +86,15 @@ public sealed class AgentTask {
         return sb.ToString();
     }
 
-    public static bool IsAbort(System.Exception ex)
-        => ex is System.OutOfMemoryException
-            or Java.Lang.OutOfMemoryError
-            or System.OperationCanceledException
-            or Android.OS.OperationCanceledException
-            or Java.Util.Concurrent.CancellationException;
-
-    public static OperationOutcome<T> Guard<T>(
-        Func<T> work,
-        bool rethrowAbort = false) {
-
-        try { return new(OperationResult.Ok, work()); }
-        catch (System.Exception ex) when (!(rethrowAbort && IsAbort(ex))) {
-
-            return new(ex.GetOperationResult(), default);
-        }
-    }
-
-    public static OperationResult GuardResult(
-        Func<OperationResult> work,
-        bool rethrowAbort = false) {
-
-        try { return work(); }
-        catch (System.Exception ex) when (!(rethrowAbort && IsAbort(ex))) {
-
-            return ex.GetOperationResult();
-        }
-    }
-
-    public static async Task<OperationOutcome<T>> GuardAsync<T>(
-        Func<Task<T>> work,
-        bool rethrowAbort = false) {
-
-        try { return new(OperationResult.Ok, await work()); }
-        catch (System.Exception ex) when (!(rethrowAbort && IsAbort(ex))) {
-
-            return new(ex.GetOperationResult(), default);
-        }
-    }
-
-    public static async Task<OperationResult> GuardResultAsync(
-        Func<Task<OperationResult>> work,
-        bool rethrowAbort = false) {
-
-        try { return await work(); }
-        catch (System.Exception ex) when (!(rethrowAbort && IsAbort(ex))) {
-
-            return ex.GetOperationResult();
-        }
-    }
-
     public async Task StartTask(CancellationToken token) {
 
+        CacheDocuments(clearRestoredEntries: false);
         Machine.StartState(StatesEnum.Deciding);
         Token = token;
 
         try {
 
-            while (Phase is not (
-                StatesEnum.Done or
-                StatesEnum.Failed or
-                StatesEnum.Cancelled)) {
+            while (Phase is not StatesEnum.Done) {
 
                 token.ThrowIfCancellationRequested();
 
@@ -177,22 +124,24 @@ public sealed class AgentTask {
         finally { /*report, audit log, clear Temp / Read(was Completing) */ }
     }
 
-    public async Task<OperationOutcome<string?>> PromptModel(bool errorRetry) {
+    public async Task<OperationOutcome<string?>> DecidePromptModel(bool errorRetry) {
+
+        Step(CycleEnum.AssemblingPrompt);
 
         bool think = Phase is StatesEnum.Deciding && ModelInfo.Profile.ThinkOnDecide;
+        string turn = $"REQUEST: {UserPrompt}\nFILES:\n{GetDocumentManifest()}LOG: none";
 
         Progress.Report(new(Status: think ? "Thinking..." : "Working..."));
-        Step(CycleEnum.AssemblingPrompt);   // must come before GenerateModelMessage
 
         string modelPrompt = ModelPrompts.GenerateModelMessage(
             machine: Machine,
-            userPrompt: UserPrompt,
+            prompt: turn,
             enableThinking: think,
             errorRetry: errorRetry);
 
         Step(CycleEnum.Generating);
 
-        return await GuardAsync<string?>(
+        return await Guard<string?>.RunAsync(
             () => App.PromptModelRequest(
                 modelPrompt,
                 temperature: 0f,
@@ -204,12 +153,14 @@ public sealed class AgentTask {
 
     private async Task<StatesEnum> Decide() {
 
-        var result = await PromptModel(false);
+        var result = await DecidePromptModel(false);
 
         if (result.Value is not { } reply)
-            return BadOperationResultToPhase(result.Result);
+            throw result.Result.ToException();
 
         ModelReply = reply;
+        Step(CycleEnum.Parsing);
+        return StatesEnum.Done;   // until parsing picks the real next state
     }
 
     private Task<StatesEnum> Execute()
@@ -263,11 +214,4 @@ public sealed class AgentTask {
             AppendManifest(sb, doc);
         }
     }
-
-    private static StatesEnum BadOperationResultToPhase(OperationResult result)
-        => result switch {
-
-            OperationResult.Cancelled => StatesEnum.Cancelled,
-            _ => StatesEnum.Failed
-    };
 }

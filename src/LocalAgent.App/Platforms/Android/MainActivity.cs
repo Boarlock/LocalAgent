@@ -1,7 +1,6 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
-using System.Security;
 using System.Diagnostics;
 
 namespace LocalAgent.App;
@@ -19,8 +18,16 @@ namespace LocalAgent.App;
         ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity {
 
-    public void RequestPermission() {
+    private readonly SemaphoreSlim _lock = new(1, 1);
+    private TaskCompletionSource<bool>? _source;
+    private const int PermissionRequestCode = 1001;
 
+    public async Task<bool> RequestPermissionAsync() {
+
+        if (!_lock.Wait(0))
+            return false;
+
+        _source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var intent = new Intent(Intent.ActionOpenDocumentTree);
 
         intent.AddFlags(
@@ -29,14 +36,25 @@ public class MainActivity : MauiAppCompatActivity {
             ActivityFlags.GrantPersistableUriPermission |
             ActivityFlags.GrantPrefixUriPermission);
 
-        StartActivityForResult(intent, 1001);
+        try { StartActivityForResult(intent, PermissionRequestCode); }
+        catch (System.Exception) {
+
+            _source = null;
+            _lock.Release();
+            return false;
+        }
+
+        return await _source.Task;
     }
 
-    public void RevokePermissions(params Uri[] uris) {
+    public bool RevokePermissions(params Uri[] uris) {
 
-        foreach (Uri uri in uris) {
+        if (!_lock.Wait(0))
+            return false;
 
-            try {
+        try {
+
+            foreach (Uri uri in uris) {
 
                 ContentResolver!.ReleasePersistableUriPermission(
                     uri,
@@ -44,11 +62,10 @@ public class MainActivity : MauiAppCompatActivity {
                     ActivityFlags.GrantWriteUriPermission |
                     ActivityFlags.GrantPrefixUriPermission);
             }
-            catch (System.Exception ex) {
-
-                Debug.WriteLine($"Permission has already been revoked: {ex.Message}");
-            }
         }
+        catch (System.Exception) { return false; }
+        finally { _lock.Release(); }
+        return true; // Only reports revocations were processed successfully
     }
 
     protected override void OnActivityResult(
@@ -58,17 +75,30 @@ public class MainActivity : MauiAppCompatActivity {
 
         base.OnActivityResult(requestCode, resultCode, data);
 
-        if (requestCode != 1001)
+        if (_source is null ||
+            requestCode != PermissionRequestCode)
             return;
 
-        if (resultCode != Result.Ok ||
-            data?.Data is not Uri uri) 
-            return;
-        
-        var flags = data.Flags &
-            (ActivityFlags.GrantReadUriPermission |
-            ActivityFlags.GrantWriteUriPermission);
+        try {
 
-        ContentResolver!.TakePersistableUriPermission(uri, flags);
+            if (resultCode != Result.Ok ||
+                data?.Data is not Uri uri) {
+
+                _source.TrySetResult(false);
+                return;
+            }
+
+            var flags = data.Flags &
+                (ActivityFlags.GrantReadUriPermission |
+                ActivityFlags.GrantWriteUriPermission);
+
+            ContentResolver!.TakePersistableUriPermission(uri, flags);
+            _source.TrySetResult(true);
+        }
+        finally {
+
+            _source = null;
+            _lock.Release();
+        }
     }
 }

@@ -40,7 +40,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         ContentResolver resolver = Application.Context.ContentResolver!
             ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
-        var result = await AgentTask.GuardAsync<string?>(async () => {
+        var result = await Guard<string?>.RunAsync(async () => {
 
             token.ThrowIfCancellationRequested();
 
@@ -95,7 +95,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (Documents.IdByPath.ContainsKey(newPath))
             return OperationResult.AlreadyExists;
 
-        return await AgentTask.GuardResultAsync(async () => {
+        return await Guard.RunAsync(async () => {
 
             RestoreEntry entry = new(RestoreType.Rename, doc.Path, newPath);
 
@@ -166,7 +166,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         ContentResolver resolver = Application.Context.ContentResolver!
             ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
-        return await AgentTask.GuardResultAsync(async () => {
+        return await Guard.RunAsync(async () => {
 
             RestoreEntry entry = new(RestoreType.Moved, doc.Path, newPath);
 
@@ -219,7 +219,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (backup.Value is not { } backupPath)
             return backup.Result;
 
-        return await AgentTask.GuardResultAsync(async () => {
+        return await Guard.RunAsync(async () => {
 
             RestoreEntry entry = new(RestoreType.Delete, doc.Path, backupPath);
 
@@ -282,7 +282,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         ContentResolver resolver = Application.Context.ContentResolver!
             ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
-        return await AgentTask.GuardResultAsync(async () => {
+        return await Guard.RunAsync(async () => {
 
             RestoreEntry entry = new(RestoreType.Created, newPath, newPath);
 
@@ -343,7 +343,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
     }
 
     private async Task<OperationResult> SerializeRestoreEntriesAsync()
-        => await AgentTask.GuardResultAsync(async () => {
+        => await Guard.RunAsync(async () => {
 
             string tmpPath = RestoreJson + ".tmp";
 
@@ -375,7 +375,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
     private async Task<OperationOutcome<string?>> BackupFile(
         AgentDocument doc,
         ContentResolver resolver)
-            => await AgentTask.GuardAsync<string?>(async () => {
+            => await Guard<string?>.RunAsync(async () => {
 
                 string backupPath = Path.Combine(RestorePath, $"{Guid.NewGuid():N}.bak");
 
@@ -422,7 +422,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         AgentDocument doc,
         string text,
         string path)
-            => await AgentTask.GuardResultAsync(async () => {
+            => await Guard.RunAsync(async () => {
 
                 await File.WriteAllTextAsync(Path.Combine(path, $"{doc.Id}.txt"), text);
                 return OperationResult.Ok;

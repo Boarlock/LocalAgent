@@ -4,6 +4,12 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
+    public static MainActivity Activity {
+
+        get => Platform.CurrentActivity as MainActivity
+            ?? throw new InvalidOperationException("MainActivity is unavailable");
+    }
+
     public AgentJob? Job { get; private set; }
 
     public Task<bool> LoadModelRequest(ModelEntry modelEntry)
@@ -20,7 +26,7 @@ public partial class App : Application {
         return StartJob(token => CurrentTask.StartTask(token));
     }
 
-    public async Task<OperationOutcome<string?>> PromptModelRequest(
+    public async Task<string?> PromptModelRequest(
         string modelPrompt,
         float temperature,
         int maxTokens,
@@ -61,6 +67,13 @@ public partial class App : Application {
                .PersistedUriPermissions
                .Where(p => p?.Uri is not null)
                .Select(p => p.Uri!) ];
+
+    public static bool IsAbort(System.Exception ex)
+        => ex is System.OutOfMemoryException
+            or Java.Lang.OutOfMemoryError
+            or System.OperationCanceledException
+            or Android.OS.OperationCanceledException
+            or Java.Util.Concurrent.CancellationException;
 
     public App() {
 

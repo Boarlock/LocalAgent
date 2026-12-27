@@ -3,6 +3,12 @@ namespace LocalAgent.App;
 
 public static class ExceptionExtensions {
 
+    // The reverse of GetOperationResult
+    public static System.Exception ToException(this OperationResult result)
+        => result is OperationResult.Cancelled
+            ? new OperationCanceledException()
+            : new AgentTaskException(result);
+
     public static OperationResult GetOperationResult(this System.Exception ex)
         => ex switch {
 

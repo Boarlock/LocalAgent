@@ -224,6 +224,11 @@ public sealed class ModelLink(string modelDir) : IDisposable {
 
             return output.ToString();
         }
+        catch (System.Exception) when (token.IsCancellationRequested) {
+
+            // Manually rethrow cancellation as LLamma throws decode error
+            throw new OperationCanceledException(token);
+        }
         finally {
 
             GC.KeepAlive(abort);

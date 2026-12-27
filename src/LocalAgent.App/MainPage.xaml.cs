@@ -112,6 +112,10 @@ public partial class MainPage : ContentPage {
         if (IsWorking)
             return;
 
+        if (App.PersistedUris.Length == 0)
+            if (await App.Activity.RequestPermissionAsync() is false)
+                return;
+
         if (!TextValidator.IsValidPrompt(Prompt.Text)) {
 
             Status = "Prompt is empty, too long, or has reserved tokens.";
