@@ -178,7 +178,7 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
         catch (System.Exception ex) when (AgentTask.IsAbort(ex)) {
 
             // Marker (below) says Cancelled / OutOfMemory, then the abort keeps unwinding.
-            listResult = AgentTask.GetOperationResult(ex);
+            listResult = ex.GetOperationResult();
             throw;
         }
         finally {

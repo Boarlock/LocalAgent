@@ -11,11 +11,8 @@ public static class AppInitializer {
 
         if (await ReadAssetAsync("luna_system_prompt.txt") is { } systemPrompt)
             ModelPrompts.SetSystemPrompt(systemPrompt);
-        else {
-
-            status &= ~InitializationStatus.Ok;
+        else
             status |= InitializationStatus.MissingSystemPrompt;
-        }
 
         foreach (var state in ModelStates.All) {
 
@@ -27,24 +24,16 @@ public static class AppInitializer {
 
             if (await ReadAssetAsync($"{name}_phase_prompt.txt") is { } phasePrompt)
                 ModelPrompts.SetPhasePrompt(key, phasePrompt);
-            else {
-
-                status &= ~InitializationStatus.Ok;
+            else
                 status |= InitializationStatus.MissingPhasePrompt;
-            }
 
             if (await ReadAssetAsync($"{name}_error_prompt.txt") is { } errorPrompt)
                 ModelPrompts.SetErrorPrompt(key, errorPrompt);
-            else {
-
-                status &= ~InitializationStatus.Ok;
+            else
                 status |= InitializationStatus.MissingErrorPrompt;
-            }
         }
 
-        var permsStatus = await Permissions.RequestAsync<Permissions.PostNotifications>();
-
-        if (!permsStatus.HasFlag(PermissionStatus.Granted))
+        if (await Permissions.RequestAsync<Permissions.PostNotifications>() != PermissionStatus.Granted)
             status |= InitializationStatus.NotificationPermissionNotGiven;
 
         return status;

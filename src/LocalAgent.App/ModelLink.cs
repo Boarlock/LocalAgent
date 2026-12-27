@@ -213,7 +213,14 @@ public sealed class ModelLink(string modelDir) : IDisposable {
                 Marshal.GetFunctionPointerForDelegate(abort), // Memory address of delegate
                 IntPtr.Zero); // Optional data
 
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            double firstToken = 0;
+            int count = 0;
+
             while (await next) {
+
+                if (count++ == 0)
+                    firstToken = stopwatch.Elapsed.TotalSeconds;
 
                 output.Append(pieces.Current);
                 progress.Report(new AgentUpdate(Output: output.ToString()));
@@ -221,10 +228,17 @@ public sealed class ModelLink(string modelDir) : IDisposable {
             }
 
             token.ThrowIfCancellationRequested();
+
+            progress.Report(new AgentUpdate(Output:
+                $"{output}\n\nprompt={CountTokens(prompt)} first={firstToken:F1}s " +
+                $"reply={count} total={stopwatch.Elapsed.TotalSeconds:F1}s\n" +
+                Marshal.PtrToStringAnsi(NativeApi.llama_print_system_info())));
+
             return OperationResult.Ok;
         }
         catch (System.Exception ex) {
 
+            token.ThrowIfCancellationRequested();   // throws back to MainPage
             return ex.GetOperationResult();
         }
         finally {

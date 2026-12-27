@@ -89,8 +89,8 @@ public partial class App : Application {
 
             var result = await AppInitializer.InitializeAsync();
 
-            if (result.HasFlag(InitializationStatus.Ok))
-                Initialized = true;
+            // Anything other than NotificationPermissionNotGiven and Okay means Initialized is false
+            Initialized = (result & ~InitializationStatus.NotificationPermissionNotGiven) == 0;
 
             if (result.HasFlag(InitializationStatus.NotificationPermissionNotGiven))
                 Notifications = false;

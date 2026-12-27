@@ -112,8 +112,11 @@ public partial class MainPage : ContentPage {
         if (IsWorking)
             return;
 
-        if (TextValidator.IsValidPrompt(Prompt.Text))
+        if (!TextValidator.IsValidPrompt(Prompt.Text)) {
+
+            Status = "Prompt is empty, too long, or has reserved tokens.";
             return;
+        }
 
         IsWorking = true;
 
@@ -123,12 +126,14 @@ public partial class MainPage : ContentPage {
 
             var progress = new Progress<AgentUpdate>(update => {
 
-                if (update.Status is not null) Status = update.Status;
-                if (update.Output is not null) Output = update.Output;
+                if (update.Status is not null)
+                    Status = update.Status;
+
+                if (update.Output is not null)
+                    Output = update.Output;
             });
 
             bool started = await App.TaskStartRequest(Prompt.Text, progress);
-
             Status = started ? "Finished task" : "Task not started";
         }
         catch (System.OperationCanceledException) {
