@@ -129,7 +129,7 @@ public sealed class AgentTask {
         Step(CycleEnum.AssemblingPrompt);
 
         bool think = Phase is StatesEnum.Deciding && ModelInfo.Profile.ThinkOnDecide;
-        string turn = $"REQUEST: {UserPrompt}\nFILES:\n{GetDocumentManifest()}LOG: none";
+        string turn = $"REQUEST: {UserPrompt}\nDOCS:\n{GetDocumentManifest()}LOG: none";
 
         Progress.Report(new(Status: think ? "Thinking..." : "Working..."));
 
