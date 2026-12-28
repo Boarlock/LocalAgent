@@ -28,10 +28,20 @@ public static class AppInitializer {
                 string[] parts = TextValidator.PromptSectionRegex().Split(
                     prompt.ReplaceLineEndings("\n"));
 
+                int size = parts.Length;
+
+                // Phase prompt is missing
+                if (size < 2) {
+
+                    status |= InitializationStatus.MissingPhasePrompt;
+                    continue;
+                }
+
                 var phasePrompt = new PhasePrompt(
                     parts[2],
-                    parts[4],
-                    parts.Length > 5 ? parts[6] : null);
+                    size > 3
+                        ? parts[4]
+                        : null);
 
                 ModelPrompts.SetPhasePrompt(key, phasePrompt);
             }

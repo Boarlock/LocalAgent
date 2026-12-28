@@ -11,10 +11,7 @@ public static class ModelCatalog {
         Sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
         Profile: new(
             ContextSize: 4096,
-            ThinkOnDecide: false,
-            ManifestTokens: 1000,
-            ReadTokens: 1500,
-            MaxRounds: 10));
+            ThinkOnDecide: false));
 
     public static readonly ModelEntry Qwen35_4B = new(
         Id: "qwen_35_4b_q4km",
@@ -24,10 +21,7 @@ public static class ModelCatalog {
         Sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
         Profile: new(
             ContextSize: 8192,
-            ThinkOnDecide: false,
-            ManifestTokens: 2000,
-            ReadTokens: 4000,
-            MaxRounds: 10));
+            ThinkOnDecide: false));
 
     public static readonly ModelEntry Qwen35_9B = new(
         Id: "qwen_35_9b_q4km",
@@ -36,9 +30,6 @@ public static class ModelCatalog {
         SizeBytes: 5_680_522_464,
         Sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
         Profile: new(
-            ContextSize: 8192,
-            ThinkOnDecide: true,
-            ManifestTokens: 2000,
-            ReadTokens: 4000,
-            MaxRounds: 10));
+            ContextSize: 12288,
+            ThinkOnDecide: true));
 }

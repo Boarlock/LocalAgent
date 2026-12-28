@@ -135,7 +135,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
     public async Task<OperationResult> MoveFile(
         int handleId,
-        string folderPath,
+        int folderId,
         CancellationToken token) {
 
         var check = CheckFile(handleId);
@@ -143,13 +143,13 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (check.Value is not { } doc)
             return check.Result;
 
-        if (!Documents.TryGetByPath(folderPath, out var folder) || folder is null)
-            return OperationResult.PathNotFound;
+        if (!Documents.DocumentById.TryGetValue(folderId, out var folder))
+            return OperationResult.NotFound;
 
         if (folder.Result is not OperationResult.Ok)
             return folder.Result;
 
-        if (folder.Type is not AgentTask.DirectoryType)
+        if (folder.Type is not AgentDocumentIndex.DirectoryType)
             return OperationResult.NotADirectory;
 
         string newPath = folder.Path + doc.Name;
@@ -250,26 +250,18 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
     }
 
     public async Task<OperationResult> CreateDirectory(
-        string folderPath,
+        int parentId,
+        string name,
         CancellationToken token) {
 
-        string normalizedPath = folderPath.Trim().TrimEnd('/'); // Removes whitespace and trailing '/'
-        int lastSeperatorIndex = normalizedPath.LastIndexOf('/');
-
-        // No slash means a new root, which only the user can grant
-        if (lastSeperatorIndex < 0)
-            return OperationResult.PathNotAllowed;
-
-        if (!Documents.TryGetByPath(normalizedPath[..lastSeperatorIndex], out var parent) || parent is null)
-            return OperationResult.PathNotFound;
+        if (!Documents.DocumentById.TryGetValue(parentId, out var parent))
+            return OperationResult.NotFound;
 
         if (parent.Result is not OperationResult.Ok)
             return parent.Result;
 
-        if (parent.Type is not AgentTask.DirectoryType)
+        if (parent.Type is not AgentDocumentIndex.DirectoryType)
             return OperationResult.NotADirectory;
-
-        string name = normalizedPath[(lastSeperatorIndex + 1)..];
 
         if (!TextValidator.IsValidFileName(name))
             return OperationResult.InvalidName;
@@ -312,7 +304,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
                 ParentDocument: parent.Document,
                 Document: createdUri,
                 Name: name,
-                Type: AgentTask.DirectoryType,
+                Type: AgentDocumentIndex.DirectoryType,
                 Extension: string.Empty,
                 Size: 0,
                 Path: newPath,
@@ -366,7 +358,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (doc.Result is not OperationResult.Ok)
             return new(doc.Result, null);
 
-        if (doc.Type is AgentTask.DirectoryType)
+        if (doc.Type is AgentDocumentIndex.DirectoryType)
             return new(OperationResult.NotAFile, null);
 
         return new(OperationResult.Ok, doc);

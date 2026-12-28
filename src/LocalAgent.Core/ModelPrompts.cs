@@ -23,8 +23,7 @@ public sealed class ModelPrompts {
     public static (string Prompt, string? Grammar) GenerateModelMessage(
         Machine machine,
         string prompt,
-        bool enableThinking,
-        bool errorRetry) {
+        bool enableThinking) {
 
         if (string.IsNullOrEmpty(_systemPrompt))
             throw new InvalidOperationException("Model prompt is not loaded");
@@ -34,12 +33,12 @@ public sealed class ModelPrompts {
 
         // System turn
         sb.Append(ImStart).Append(SystemRole).Append('\n');
-        sb.Append(_systemPrompt).Append('\n').Append(phasePrompt.Phase.Trim());
+        sb.Append(_systemPrompt.Trim()).Append("\n\n").Append(phasePrompt.Phase.Trim());
         sb.Append(ImEnd).Append('\n');
 
         // User turn
         sb.Append(ImStart).Append(UserRole).Append('\n');
-        sb.Append((errorRetry) ? $"{prompt}\n{phasePrompt.Error}" : prompt);
+        sb.Append(prompt.Trim());
         sb.Append(ImEnd).Append('\n');
 
         // Assistant turn header (optionally prefill empty think block for Qwen 3/3.5 non-thinking)

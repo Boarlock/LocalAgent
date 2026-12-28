@@ -22,12 +22,15 @@ public sealed class AgentTask {
 
     public bool CachedDocs { get; private set; }
     public bool CacheIncomplete { get; private set; }
-    public string? ModelReply { get; private set; }
-
-    public const string DirectoryType = "directory";
+    public string Log { get; private set; } = "";
+    public string? ReadFile { get; private set; }
 
     private StatesEnum Phase => (StatesEnum)Machine.CurrentState!.Key.Value;
     private CancellationToken Token;
+    private ParsedCall? LastCall;
+
+    private int parseFailures;
+    private int toolFailures;
 
     public AgentTask(
         App app,
@@ -52,7 +55,7 @@ public sealed class AgentTask {
                 Machine.GetState(state).CreateState(step);
     }
 
-    public void CacheDocuments(bool clearRestoredEntries) {
+    private void CacheDocuments(bool clearRestoredEntries) {
 
         CachedDocs = false;
         CacheIncomplete = false;
@@ -70,7 +73,7 @@ public sealed class AgentTask {
         CachedDocs = true;
     }
 
-    public string GetDocumentManifest() {
+    private string GetDocumentManifest() {
 
         StringBuilder sb = new();
 
@@ -80,7 +83,7 @@ public sealed class AgentTask {
 
         foreach (AgentDocument root in Documents.Roots) {
 
-            AppendManifest(sb, root);
+            AppendManifest(sb, root, true);
         }
 
         return sb.ToString();
@@ -89,7 +92,9 @@ public sealed class AgentTask {
     public async Task StartTask(CancellationToken token) {
 
         CacheDocuments(clearRestoredEntries: false);
+
         Machine.StartState(StatesEnum.Deciding);
+
         Token = token;
 
         try {
@@ -98,6 +103,10 @@ public sealed class AgentTask {
 
                 token.ThrowIfCancellationRequested();
 
+                // 3 parsing errors or 2 tool errors consecutively is a failure
+                if (parseFailures > 2 || toolFailures > 1)
+                    Machine.TransitionState(Machine.GetState(StatesEnum.Failed));
+
                 StatesEnum next = Phase switch {
 
                     StatesEnum.Deciding => await Decide(),
@@ -105,12 +114,16 @@ public sealed class AgentTask {
                     StatesEnum.Composing => await Compose(),
                     StatesEnum.AwaitingApproval => await AwaitApproval(),
                     StatesEnum.AwaitingClarification => await AwaitClarification(),
+
+                    StatesEnum.Cancelled => throw new OperationCanceledException(),
+                    StatesEnum.Failed => throw new InvalidOperationException(),
                     _ => throw new InvalidOperationException()
                 };
 
                 Go(next);
             }
         }
+        // Machine blocks transitions when already in them so using Go here is fine
         catch (OperationCanceledException) {
 
             Go(StatesEnum.Cancelled);
@@ -124,24 +137,24 @@ public sealed class AgentTask {
         finally { /*report, audit log, clear Temp / Read(was Completing) */ }
     }
 
-    public async Task<OperationOutcome<string?>> DecidePromptModel(bool errorRetry) {
+    private async Task<OperationOutcome<string?>> DecidePromptModel() {
 
         Step(CycleEnum.AssemblingPrompt);
 
         bool think = Phase is StatesEnum.Deciding && ModelInfo.Profile.ThinkOnDecide;
-        string turn = $"REQUEST: {UserPrompt}\nDOCS:\n{GetDocumentManifest()}LOG: none";
+        string turn = $"REQUEST:\n{UserPrompt}\nTREE:\n{GetDocumentManifest()}\nLOG:\n{Log}\n";
 
-        Progress.Report(new(Status: think ? "Thinking..." : "Working..."));
+        Progress.Report(new(Status: "Thinking..."));
 
         var (modelPrompt, template) = ModelPrompts.GenerateModelMessage(
             machine: Machine,
             prompt: turn,
-            enableThinking: think,
-            errorRetry: errorRetry);
+            enableThinking: think);
 
         string? grammar = template?
-            .Replace("{files}", Ids(directories: false))
-            .Replace("{dirs}", Ids(directories: true));
+            .Replace("{files}", Documents.GetIds(GrammarType.Files))
+            .Replace("{dirs}", Documents.GetIds(GrammarType.Dirs))
+            .Replace("{items}", Documents.GetIds(GrammarType.Items));
 
         Step(CycleEnum.Generating);
 
@@ -156,20 +169,141 @@ public sealed class AgentTask {
             rethrowAbort: true);
     }
 
-    private async Task<StatesEnum> Decide() {
+    private static ParsedCall? Parse(string reply) {
 
-        var result = await DecidePromptModel(false);
+        if (string.IsNullOrWhiteSpace(reply) || reply.Contains('\n'))
+            return null;
 
-        if (result.Value is not { } reply)
-            throw result.Result.ToException();
+        string[] seperated = reply.Trim().Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
 
-        ModelReply = reply;
-        Step(CycleEnum.Parsing);
-        return StatesEnum.Done;   // until parsing picks the real next state
+        return seperated[0] switch {
+
+            "done" when seperated.Length is 1
+                => new(CommandType.Done),
+
+            "ask" when seperated.Length is 2 && Unquote(seperated[1]) is { } question
+                => new(CommandType.Ask, Text: question),
+
+            "answer" when seperated.Length is 1
+                => new(CommandType.Answer),
+
+            "read" when seperated.Length is 2 && int.TryParse(seperated[1], out int readId)
+                => new(CommandType.Read, readId),
+
+            "del" when seperated.Length is 2 && int.TryParse(seperated[1], out int deleteId)
+                => new(CommandType.Delete, deleteId),
+
+            "mov" when seperated.Length is 3 &&
+                int.TryParse(seperated[1], out int moveId) &&
+                int.TryParse(seperated[2], out int dirId)
+                    => new(CommandType.Move, moveId, dirId),
+
+            "rename" when seperated.Length is 3 &&
+                int.TryParse(seperated[1], out int renameId) &&
+                Unquote(seperated[2]) is { } name
+                    => new(CommandType.Rename, renameId, 0, name),
+
+            "mkdir" when seperated.Length is 3 &&
+                Unquote(seperated[1]) is { } newName &&
+                int.TryParse(seperated[2], out int parentId)
+                    => new(CommandType.MakeDirectory, 0, parentId, newName),
+
+            _ => null
+        };
     }
 
-    private Task<StatesEnum> Execute()
-        => throw new NotImplementedException();
+    private static string? Unquote(string name) {
+
+        name = name.Trim();
+
+        return (name.Length > 2 &&
+                name[0] == '"' &&
+                name[^1] == '"')
+                    ? name[1..^1]
+                    : null;
+    }
+
+    private void AppendToLog(CommandType callType, OperationResult result, string context)
+        => Log += $"Call: {callType}|Result: {result} - {context}\n";
+
+    private async Task<OperationResult> PerformToolCall(ParsedCall call) {
+
+        switch (call.Type) {
+
+            case CommandType.Read:
+                var outcome = await Tools.ReadFile(call.Id, Token);
+
+                if (outcome.Result is OperationResult.Ok)
+                    ReadFile = outcome.Value;
+
+                return outcome.Result;
+            case CommandType.Delete:
+                return await Tools.DeleteFile(call.Id, Token);
+            case CommandType.Move:
+                return await Tools.MoveFile(call.Id, call.DirId, Token);
+            case CommandType.Rename:
+                return await Tools.RenameFile(call.Id, call.Text!, Token);
+            case CommandType.MakeDirectory:
+                return await Tools.CreateDirectory(call.DirId, call.Text!, Token);
+
+            default:
+                throw new InvalidOperationException($"Unexpected command type: {call.Type}");
+        };
+    }
+
+    private async Task<StatesEnum> Decide() {
+
+        var replyOutcome = await DecidePromptModel();
+
+        if (replyOutcome.Value is not { } reply)
+            throw replyOutcome.Result.ToException();
+
+        Step(CycleEnum.Parsing);
+
+        var parsedCall = Parse(reply);
+
+        if (parsedCall is null) {
+
+            parseFailures++;
+            AppendToLog(CommandType.Unknown, OperationResult.ParsingFailure, reply);
+            return StatesEnum.Deciding;
+        }
+
+        parseFailures = 0;
+
+        if (parsedCall.Type is
+            CommandType.Done or
+            CommandType.Ask or
+            CommandType.Answer)
+            return CommandTypeToPhase(parsedCall.Type);
+
+        LastCall = parsedCall;
+        return StatesEnum.Executing;
+    }
+
+    private async Task<StatesEnum> Execute() {
+
+        if (LastCall is null)
+            return StatesEnum.Failed;
+
+        var operationCall = await PerformToolCall(LastCall);
+
+        string context = string.Join(" | ", new[] {
+            LastCall.Id is not 0 ? $"Id: {LastCall.Id}" : null,
+            LastCall.Text,
+            LastCall.DirId is not 0 ? $"DirId: {LastCall.DirId}" : null
+        }.Where(x => x is not null));
+
+        AppendToLog(LastCall.Type, operationCall, context);
+
+        if (operationCall is not OperationResult.Ok)
+            toolFailures++;
+        else
+            toolFailures = 0;
+
+        LastCall = null;
+        return StatesEnum.Deciding;
+    }
 
     private Task<StatesEnum> Compose()
         => throw new NotImplementedException();
@@ -191,31 +325,28 @@ public sealed class AgentTask {
             state.TransitionState(state.GetState(step));
     }
 
-    private string Ids(bool directories) {
-
-        string joined = string.Join(" | ", Documents.DocumentById.Values
-            .Where(d => d.Result is OperationResult.Ok
-                && (d.Type == DirectoryType) == directories)
-            .Select(d => $"\"{d.Id}\""));
-
-        return joined.Length > 0 ? joined : "\"0\""; // parser must reject 0
-    }
-
     private void AppendManifest(
         StringBuilder sb,
-        AgentDocument parent) {
+        AgentDocument parent,
+        bool isRoot) {
 
         bool notOk = parent.Result is not OperationResult.Ok;
 
-        string type = notOk
-            ? $"error:{parent.Result}"
-            : parent.Type is DirectoryType
-                ? "dir"
-                : "file";
+        string type;
+
+        if (notOk)
+            type = $"error:{parent.Result}";
+        else {
+
+            if (isRoot)
+                type = "root";
+            else
+                type = (parent.Type is AgentDocumentIndex.DirectoryType) ? "dir" : "file";
+        }
 
         sb.AppendLine($"{parent.Id}|{parent.Path}|{type}");
 
-        if (notOk || parent.Type is not DirectoryType)
+        if (notOk || parent.Type is not AgentDocumentIndex.DirectoryType)
             return;
 
         if (!Documents.ChildrenByParentId.TryGetValue(parent.Id, out var children))
@@ -226,7 +357,16 @@ public sealed class AgentTask {
             if (!Documents.DocumentById.TryGetValue(childId, out var doc))
                 continue;
 
-            AppendManifest(sb, doc);
+            AppendManifest(sb, doc, false);
         }
     }
+
+    private static StatesEnum CommandTypeToPhase(CommandType type)
+        => type switch {
+
+            CommandType.Done => StatesEnum.Done,
+            CommandType.Ask => StatesEnum.AwaitingClarification,
+            CommandType.Answer => StatesEnum.Composing,
+            _ => throw new InvalidOperationException($"Unexpected command type: {type}")
+        };
 }

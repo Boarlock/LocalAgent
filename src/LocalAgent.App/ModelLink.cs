@@ -199,7 +199,9 @@ public sealed class ModelLink(string modelDir) : IDisposable {
             using var sampler = new DefaultSamplingPipeline {
 
                 Temperature = temperature,
-                Grammar = grammar is null ? null : new Grammar(grammar, "root")
+                Grammar = grammar is null
+                    ? null
+                    : new Grammar(grammar, "root")
             };
 
             var options = new InferenceParams {

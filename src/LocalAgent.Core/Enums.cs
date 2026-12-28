@@ -1,6 +1,26 @@
 
 namespace LocalAgent.Core;
 
+public enum CommandType {
+
+    Unknown,
+    Done,
+    Ask,
+    Answer,
+    Read,
+    Delete,
+    Move,
+    Rename,
+    MakeDirectory
+}
+
+public enum GrammarType {
+
+    Files,
+    Dirs,
+    Items
+}
+
 [Flags]
 public enum InitializationStatus {
 
@@ -27,7 +47,7 @@ public enum CycleEnum {
 
 public enum StatesEnum {
 
-    Deciding,              // model: context -> list of calls
+    Deciding,              // model: context -> next call
     Executing,             // code: walks the call list
     Composing,             // model: free text
     AwaitingApproval,      // user: yes / no
@@ -53,6 +73,7 @@ public enum OperationResult {
     PathNotFound,           // path not in the cached index (also covers "never granted")
     PathNotAllowed,         // PathGuard rejected it (outside grants, traversal like "..")
     AmbiguousPath,          // matched more than one entry (e.g. dropped "(1)")
+    ParsingFailure,
 
     // Target state (checked at run time)
     NotFound,               // was in the cache, gone now (stale cache)

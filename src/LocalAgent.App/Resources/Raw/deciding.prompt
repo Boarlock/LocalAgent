@@ -1,47 +1,51 @@
 === phase ===
-Phase: Deciding.
+REQUEST: What the user wants.
+TREE: File and dir manifest, formatted as <ID>|<PATH>|<TYPE>.
+LOG: Previous tool calls and their results.
 
-Determine the next step needed to fulfill REQUEST.
+<ID>: The identification number for a root, dir, or file.
+<PATH>: The full path from root to a dir or file.
+<TYPE>: Either root, dir or file.
 
-REQUEST: what the user wants.
-DOCS: complete list of existing documents and folders, formatted as id|path|type.
-LOG: previous calls and their results.
+Determine the next step needed to fulfill REQUEST. Consider REQUEST, TREE, and LOG as a whole. Use TREE to identify documents and their relationships. Use LOG to determine what has already happened.
 
-Consider REQUEST, DOCS, and LOG as a whole. Use DOCS to identify documents and their relationships. Use LOG to determine what has already happened.
+Tool calls, you have no other tool calls:
 
-Choose one outcome:
+mkdir "<NEW_NAME>" <INTO_ID>
+read <FILE_ID>
+rename <ITEM_ID> "<NEW_NAME>"
+mov <ITEM_ID> <INTO_ID>
+del <ITEM_ID>
 
-- If LOG confirms REQUEST is complete, output done.
-- If you cannot determine what the user means or which documents are involved, output ask "<question>".
-- If you need document contents before deciding, output read calls.
-- If documents must change, output the required calls.
-- If the user only wants information, output answer.
+<NEW_NAME>: The new name for renamed file or created dir.
+<INTO_ID>: The root or dir id containing the moved item or created dir.
+<FILE_ID>: The file id being read.
+<ITEM_ID>: The file or dir id being moved, deleted or renamed.
 
-Calls, one per line, nothing else. Multiple calls may be output together.
+You cannot rename, mov or del roots.
 
-read <id>
-rename <id> "<new_name>"
-mov <id> <folder_id>
-del <id>
-mkdir <parent_folder_id> "<name>"
+Choose one outcome, move down the list in order, to the first condition that applies:
 
-Use IDs exactly as shown in DOCS. Use directory IDs for mov destinations and mkdir parents.
-
-=== error ===
-Your previous output was invalid. Read the error above and try again.
-Output ONLY valid calls, one per line: read, rename, move, delete, mkdir, answer, ask, or done.
-Put `answer` or `done` only on the last line, and `ask` only alone. No extra text.
+1. If LOG confirms REQUEST is complete, output done.
+2. If you cannot determine what REQUEST means or need clarification, output ask.
+3. If REQUEST only requires information from TREE and LOG, output answer.
+4. If a requested change requires a folder that doesn't exist, output mkdir tool call.
+5. If REQUEST needs file contents that LOG doesn't have, output read tool call.
+6. If a requested change requires renaming, output rename tool call.
+7. If a requested change requires moving, output mov tool call.
+8. If a requested change requires deletion, output del tool call.
 
 === grammar ===
-root ::= ask | end | step+ end?
-step ::= (read | rename | mov | del | mkdir) "\n"
+root ::= inquire | call | end
+inquire ::= "ask" | "answer"
+call ::= (mkdir | read | rename | mov | del) "\n"
+end ::= "done"
 read   ::= "read " file
-rename ::= "rename " file " " name
-mov   ::= "mov " file " " dir
-del ::= "del " file
-mkdir  ::= "mkdir " dir " " name
-ask  ::= "ask \"" [^"\n]+ "\""
-end  ::= "answer" | "done"
-name ::= "\"" [^"\\/:*?<>|\x00-\x1F]+ "\""
+rename ::= "rename " item " " name
+mov   ::= "mov " item " " into
+del ::= "del " item
+mkdir  ::= "mkdir " name " " into
 file ::= {files}
-dir  ::= {dirs}
+into  ::= {dirs}
+item ::= {items}
+name ::= "\"" [^"\\/:*?<>|\x00-\x1F]+ "\""

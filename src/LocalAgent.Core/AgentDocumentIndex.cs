@@ -4,7 +4,7 @@ namespace LocalAgent.Core;
 public sealed class AgentDocumentIndex<TUri>
     where TUri : class {
 
-    public List<int> RootIds { get; } = [];
+    public HashSet<int> RootIds { get; } = [];
     public Dictionary<int, AgentDocument<TUri>> DocumentById { get; } = [];
     public Dictionary<int, List<int>> ChildrenByParentId { get; } = [];
     public Dictionary<string, int> IdByPath { get; } = [];
@@ -12,6 +12,8 @@ public sealed class AgentDocumentIndex<TUri>
     public List<RestoreEntry> RestoreEntries = [];
 
     private int _lastId;
+
+    public const string DirectoryType = "directory";
 
     public int NextId() => ++_lastId;
 
@@ -41,6 +43,9 @@ public sealed class AgentDocumentIndex<TUri>
         if (clearRestoredEntries)
             RestoreEntries.Clear();
     }
+
+    public string? GetPath(int id)
+        => IdByPath.FirstOrDefault(kvp => kvp.Value == id).Key;
 
     public IEnumerable<AgentDocument<TUri>> Roots
         => RootIds.Select(id => DocumentById[id]);
@@ -94,5 +99,21 @@ public sealed class AgentDocumentIndex<TUri>
 
         doc = null;
         return false;
+    }
+
+    public string GetIds(GrammarType type) {
+
+        Func<AgentDocument<TUri>, bool> match = type switch {
+            GrammarType.Files => d => d.Type != DirectoryType,
+            GrammarType.Dirs => d => d.Type == DirectoryType,
+            GrammarType.Items => d => !RootIds.Contains(d.Id),
+            _ => throw new InvalidOperationException("Grammar type unexpected.")
+        };
+
+        string joined = string.Join(" | ", DocumentById.Values
+            .Where(d => d.Result is OperationResult.Ok && match(d))
+            .Select(d => $"\"{d.Id}\""));
+
+        return joined.Length > 0 ? joined : "\"0\""; // parser must reject 0
     }
 }
