@@ -27,7 +27,7 @@ public sealed class AgentTask {
 
     private StatesEnum Phase => (StatesEnum)Machine.CurrentState!.Key.Value;
     private CancellationToken Token;
-    private ParsedCall? LastCall;
+    private AgentToolCall? LastCall;
 
     private int parseFailures;
     private int toolFailures;
@@ -169,7 +169,7 @@ public sealed class AgentTask {
             rethrowAbort: true);
     }
 
-    private static ParsedCall? Parse(string reply) {
+    private static AgentToolCall? Parse(string reply) {
 
         if (string.IsNullOrWhiteSpace(reply) || reply.Contains('\n'))
             return null;
@@ -226,7 +226,7 @@ public sealed class AgentTask {
     private void AppendToLog(CommandType callType, OperationResult result, string context)
         => Log += $"Call: {callType}|Result: {result} - {context}\n";
 
-    private async Task<OperationResult> PerformToolCall(ParsedCall call) {
+    private async Task<OperationResult> PerformToolCall(AgentToolCall call) {
 
         switch (call.Type) {
 
