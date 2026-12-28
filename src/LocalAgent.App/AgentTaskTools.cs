@@ -29,14 +29,6 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (check.Value is not { } doc)
             return new(check.Result, null);
 
-        // Make sure enough memory exists to read file into memory (estimate not accurate)
-        long availableMem = Runtime.GetRuntime()!.MaxMemory();
-        long usedMem = Runtime.GetRuntime()!.TotalMemory()
-            - Runtime.GetRuntime()!.FreeMemory();
-
-        if (doc.Size != 0 && doc.Size > availableMem - usedMem)
-            return new(OperationResult.TooLarge, null);
-
         ContentResolver resolver = Application.Context.ContentResolver!
             ?? throw new InvalidOperationException("ContentResolver unavailable.");
 

@@ -6,5 +6,4 @@ public sealed record ModelEntry(
     string FileName,
     Uri Url,            // Pinned to a commit
     long SizeBytes,
-    string Sha256,
-    ModelProfile Profile);
+    string Sha256);

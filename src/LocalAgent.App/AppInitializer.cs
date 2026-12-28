@@ -1,6 +1,6 @@
-using LocalAgent.StateMachine;
+using Android.App;
+using Android.Content;
 using System.Diagnostics;
-using System.Text.RegularExpressions;
 
 namespace LocalAgent.App;
 
@@ -9,6 +9,12 @@ public static class AppInitializer {
     public static async Task<InitializationStatus> InitializeAsync() {
 
         var status = InitializationStatus.Ok;
+        int memory = GetTotalMemoryInGigabytes();
+
+        if (memory is not 0)
+            DeviceInfo.SetTotalMemory(memory);
+        else
+            status |= InitializationStatus.MemoryNotSet;
 
         if (await ReadAssetAsync("luna_system_prompt.txt") is { } systemPrompt)
             ModelPrompts.SetSystemPrompt(systemPrompt);
@@ -63,5 +69,23 @@ public static class AppInitializer {
             Debug.WriteLine($"Error reading {fileName}: {ex}");
             return null;
         }
+    }
+
+    // Rounding is deliberate, this follows AOSP memory-limiter configuration
+    private static int GetTotalMemoryInGigabytes() {
+
+        var context = Android.App.Application.Context;
+        using var activityManager = (ActivityManager?)context.GetSystemService(Context.ActivityService);
+        using var memInfo = new ActivityManager.MemoryInfo();
+
+        activityManager?.GetMemoryInfo(memInfo);
+
+        if (memInfo.TotalMem <= 0) {
+
+            return 0;
+        }
+
+        const double gibibyte = 1024d * 1024d * 1024d;
+        return (int)Math.Round(memInfo.TotalMem / gibibyte, MidpointRounding.AwayFromZero);
     }
 }

@@ -134,10 +134,6 @@ public sealed class AgentTask {
 
     private async Task<OperationOutcome<string?>> DecidePromptModel() {
 
-        bool think =
-            Phase is StatesEnum.Deciding &&
-            ModelInfo.Profile.ThinkOnDecide;
-
         string turn =
             $"REQUEST:\n" +
             $"{UserPrompt}\n" +
@@ -151,7 +147,7 @@ public sealed class AgentTask {
         var (modelPrompt, template) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Deciding,
             prompt: turn,
-            enableThinking: think);
+            enableThinking: true);
 
         string? grammar = template?
             .Replace("{files}", Documents.GetIds(GrammarType.Files))
