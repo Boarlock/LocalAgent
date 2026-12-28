@@ -1,4 +1,3 @@
-using LocalAgent.StateMachine;
 using System.Diagnostics;
 using System.Text;
 
@@ -27,7 +26,7 @@ public sealed class AgentTask {
 
     private StatesEnum Phase => (StatesEnum)Machine.CurrentState!.Key.Value;
     private CancellationToken Token;
-    private AgentToolCall? LastCall;
+    private AgentTaskCall? LastCall;
 
     private int parseFailures;
     private int toolFailures;
@@ -49,10 +48,6 @@ public sealed class AgentTask {
 
         foreach (var state in Enum.GetValues<StatesEnum>())
             Machine.CreateState(state);
-
-        foreach (var state in ModelStates.All)
-            foreach (var step in Enum.GetValues<CycleEnum>())
-                Machine.GetState(state).CreateState(step);
     }
 
     private void CacheDocuments(bool clearRestoredEntries) {
@@ -92,9 +87,7 @@ public sealed class AgentTask {
     public async Task StartTask(CancellationToken token) {
 
         CacheDocuments(clearRestoredEntries: false);
-
         Machine.StartState(StatesEnum.Deciding);
-
         Token = token;
 
         try {
@@ -122,6 +115,8 @@ public sealed class AgentTask {
 
                 Go(next);
             }
+
+            // Operation is done now, do stuff
         }
         // Machine blocks transitions when already in them so using Go here is fine
         catch (OperationCanceledException) {
@@ -139,15 +134,22 @@ public sealed class AgentTask {
 
     private async Task<OperationOutcome<string?>> DecidePromptModel() {
 
-        Step(CycleEnum.AssemblingPrompt);
+        bool think =
+            Phase is StatesEnum.Deciding &&
+            ModelInfo.Profile.ThinkOnDecide;
 
-        bool think = Phase is StatesEnum.Deciding && ModelInfo.Profile.ThinkOnDecide;
-        string turn = $"REQUEST:\n{UserPrompt}\nTREE:\n{GetDocumentManifest()}\nLOG:\n{Log}\n";
+        string turn =
+            $"REQUEST:\n" +
+            $"{UserPrompt}\n" +
+            $"TREE:\n" +
+            $"{GetDocumentManifest()}\n" +
+            $"LOG:\n" +
+            $"{Log}\n";
 
         Progress.Report(new(Status: "Thinking..."));
 
         var (modelPrompt, template) = ModelPrompts.GenerateModelMessage(
-            machine: Machine,
+            state: StatesEnum.Deciding,
             prompt: turn,
             enableThinking: think);
 
@@ -155,8 +157,6 @@ public sealed class AgentTask {
             .Replace("{files}", Documents.GetIds(GrammarType.Files))
             .Replace("{dirs}", Documents.GetIds(GrammarType.Dirs))
             .Replace("{items}", Documents.GetIds(GrammarType.Items));
-
-        Step(CycleEnum.Generating);
 
         return await Guard<string?>.RunAsync(
             () => App.PromptModelRequest(
@@ -169,9 +169,11 @@ public sealed class AgentTask {
             rethrowAbort: true);
     }
 
-    private static AgentToolCall? Parse(string reply) {
+    private static AgentTaskCall? Parse(string reply) {
 
-        if (string.IsNullOrWhiteSpace(reply) || reply.Contains('\n'))
+        reply = reply.Trim();
+
+        if (reply.Length == 0 || reply.Contains('\n'))
             return null;
 
         string[] seperated = reply.Trim().Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
@@ -181,8 +183,8 @@ public sealed class AgentTask {
             "done" when seperated.Length is 1
                 => new(CommandType.Done),
 
-            "ask" when seperated.Length is 2 && Unquote(seperated[1]) is { } question
-                => new(CommandType.Ask, Text: question),
+            "ask" when seperated.Length is 1
+                => new(CommandType.Ask),
 
             "answer" when seperated.Length is 1
                 => new(CommandType.Answer),
@@ -204,8 +206,8 @@ public sealed class AgentTask {
                     => new(CommandType.Rename, renameId, 0, name),
 
             "mkdir" when seperated.Length is 3 &&
-                Unquote(seperated[1]) is { } newName &&
-                int.TryParse(seperated[2], out int parentId)
+                int.TryParse(seperated[1], out int parentId) &&
+                Unquote(seperated[2]) is { } newName
                     => new(CommandType.MakeDirectory, 0, parentId, newName),
 
             _ => null
@@ -223,10 +225,13 @@ public sealed class AgentTask {
                     : null;
     }
 
-    private void AppendToLog(CommandType callType, OperationResult result, string context)
+    private void AppendToLog(
+        CommandType callType,
+        OperationResult result,
+        string context)
         => Log += $"Call: {callType}|Result: {result} - {context}\n";
 
-    private async Task<OperationResult> PerformToolCall(AgentToolCall call) {
+    private async Task<OperationResult> PerformToolCall(AgentTaskCall call) {
 
         switch (call.Type) {
 
@@ -257,8 +262,6 @@ public sealed class AgentTask {
 
         if (replyOutcome.Value is not { } reply)
             throw replyOutcome.Result.ToException();
-
-        Step(CycleEnum.Parsing);
 
         var parsedCall = Parse(reply);
 
@@ -305,8 +308,45 @@ public sealed class AgentTask {
         return StatesEnum.Deciding;
     }
 
-    private Task<StatesEnum> Compose()
-        => throw new NotImplementedException();
+    private async Task<StatesEnum> Compose() {
+
+        // keep file text from closing the chat turn
+        string file = (ReadFile ?? "").Replace("<|", "< |");
+        file = App.Link.SpanTokens(file, 1500).ToString(); // starting budget
+
+        string turn =
+            $"REQUEST:\n" +
+            $"{UserPrompt}\n" +
+            $"TREE:\n" +
+            $"{GetDocumentManifest()}\n" +
+            $"LOG:\n" +
+            $"{Log}\n" +
+            $"FILE:\n" +
+            $"{file}";
+
+        var (modelPrompt, _) = ModelPrompts.GenerateModelMessage(
+            state: StatesEnum.Composing,
+            prompt: turn,
+            enableThinking: false);
+
+        Progress.Report(new(Status: "Writing..."));
+
+        var outcome = await Guard<string?>.RunAsync(
+            () => App.PromptModelRequest(
+                modelPrompt: modelPrompt,
+                temperature: 0f,
+                maxTokens: 512,
+                grammar: null,
+                Token,
+                Progress),
+            rethrowAbort: true);
+
+        if (outcome.Value is not { } reply)
+            throw outcome.Result.ToException();
+
+        Progress.Report(new(Output: reply.Trim()));
+        return StatesEnum.Deciding;
+    }
 
     private Task<StatesEnum> AwaitApproval()
         => throw new NotImplementedException();
@@ -316,14 +356,6 @@ public sealed class AgentTask {
 
     private void Go(StatesEnum next)
         => Machine.TransitionState(Machine.GetState(next));
-
-    private void Step(CycleEnum step) {
-
-        State state = Machine.CurrentState!;
-
-        if (!state.StartState(step))
-            state.TransitionState(state.GetState(step));
-    }
 
     private void AppendManifest(
         StringBuilder sb,

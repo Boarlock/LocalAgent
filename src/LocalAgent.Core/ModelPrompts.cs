@@ -6,22 +6,22 @@ namespace LocalAgent.Core;
 public sealed class ModelPrompts {
 
     private static string? _systemPrompt;
-    private static readonly Dictionary<PhaseKey, PhasePrompt> _phaseByType = [];
+    private static readonly Dictionary<StatesEnum, PhasePrompt> _phaseByType = [];
 
     private const string SystemRole = "system";
     private const string UserRole = "user";
     private const string AssistantRole = "assistant";
-    private const string ToolRole = "tool";
+
     private const string ImStart = "<|im_start|>";
     private const string ImEnd = "<|im_end|>";
 
     public static void SetSystemPrompt(string prompt)
         => _systemPrompt = prompt;
-    public static void SetPhasePrompt(PhaseKey key, PhasePrompt prompt)
+    public static void SetPhasePrompt(StatesEnum key, PhasePrompt prompt)
         => _phaseByType[key] = prompt;
 
     public static (string Prompt, string? Grammar) GenerateModelMessage(
-        Machine machine,
+        StatesEnum state,
         string prompt,
         bool enableThinking) {
 
@@ -29,7 +29,7 @@ public sealed class ModelPrompts {
             throw new InvalidOperationException("Model prompt is not loaded");
 
         var sb = new StringBuilder();
-        var phasePrompt = GetStatePrompt(machine);
+        var phasePrompt = _phaseByType[state];
 
         // System turn
         sb.Append(ImStart).Append(SystemRole).Append('\n');
@@ -49,20 +49,5 @@ public sealed class ModelPrompts {
                 : "<think>\n\n</think>\n\n");
 
         return (sb.ToString(), enableThinking ? null : phasePrompt.Grammar);
-    }
-
-    private static PhasePrompt GetStatePrompt(Machine machine) {
-
-        var (state, sub) = machine.GetActiveStates();
-
-        if (state is null || sub is null)
-            throw new InvalidOperationException("Invalid state machine.");
-
-        var key = new PhaseKey(state.Key, sub.Key);
-
-        if (!_phaseByType.TryGetValue(key, out PhasePrompt? prompt))
-            throw new InvalidOperationException("Phase prompt is not loaded.");
-
-        return prompt;
     }
 }

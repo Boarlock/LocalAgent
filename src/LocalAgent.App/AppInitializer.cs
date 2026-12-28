@@ -15,35 +15,28 @@ public static class AppInitializer {
         else
             status |= InitializationStatus.MissingSystemPrompt;
 
-        foreach (var state in ModelStates.All) {
-
-            var key = new PhaseKey(
-                EnumKey.Create(state),
-                EnumKey.Create(CycleEnum.AssemblingPrompt));
+        foreach (var state in ModelInferenceStates.All) {
 
             string name = state.ToString().ToLowerInvariant();
 
             if (await ReadAssetAsync($"{name}.prompt") is { } prompt) {
 
-                string[] parts = TextValidator.PromptSectionRegex().Split(
-                    prompt.ReplaceLineEndings("\n"));
-
-                int size = parts.Length;
+                string[] sections = TextValidator.SeperatedPrompts(prompt);
 
                 // Phase prompt is missing
-                if (size < 2) {
+                if (sections.Length == 0) {
 
                     status |= InitializationStatus.MissingPhasePrompt;
                     continue;
                 }
 
                 var phasePrompt = new PhasePrompt(
-                    parts[2],
-                    size > 3
-                        ? parts[4]
+                    sections[0],
+                    sections.Length > 1
+                        ? sections[1]
                         : null);
 
-                ModelPrompts.SetPhasePrompt(key, phasePrompt);
+                ModelPrompts.SetPhasePrompt(state, phasePrompt);
             }
             else
                 status |= InitializationStatus.MissingPhasePrompt;

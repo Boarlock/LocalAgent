@@ -1,7 +1,7 @@
 
 namespace LocalAgent.Core;
 
-public static class ModelStates {
+public static class ModelInferenceStates {
 
     public static readonly StatesEnum[] All =
         [

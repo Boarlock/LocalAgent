@@ -10,22 +10,42 @@ public partial class TextValidator {
     // About 500 English tokens, fits 2B budget by about 200ish tokens
 
     [GeneratedRegex(@"[\\/:*?""<>|\p{Cc}]")]
-    private static partial Regex InvalidCharsRegex();
+    private static partial Regex InvalidPathCharsRegex();
 
     [GeneratedRegex(@"<\|[a-z0-9_]+\|>")]
     private static partial Regex InvalidPromptTokensRegex();
 
-    [GeneratedRegex(@"^=== (\w+) ===$", RegexOptions.Multiline)]
-    public static partial Regex PromptSectionRegex();
+    [GeneratedRegex(@"^=== [a-z]+ ===", RegexOptions.Multiline)]
+    private static partial Regex PromptSectionSeperator();
 
     public static bool IsValidFileName(string input)
         => !string.IsNullOrWhiteSpace(input)
             && input is not ("." or "..")
             && Encoding.UTF8.GetByteCount(input) <= 255
-            && !InvalidCharsRegex().IsMatch(input);
+            && !InvalidPathCharsRegex().IsMatch(input);
 
     public static bool IsValidPrompt(string input)
         => !string.IsNullOrWhiteSpace(input)
             && Encoding.UTF8.GetByteCount(input) <= MaxPromptBytes
             && !InvalidPromptTokensRegex().IsMatch(input);
+
+    public static string[] SeperatedPrompts(string input) {
+
+        var matches = PromptSectionSeperator().Matches(input);
+        List<string> prompts = [];
+
+        for (int i = 0; i < matches.Count; i++) {
+
+            Match match = matches[i];
+            int begin = match.Index + match.Length;
+
+            int end = (i == matches.Count - 1)
+                ? input.Length
+                : matches[i + 1].Index;
+
+            prompts.Add(input[begin..end].Trim());
+        }
+
+        return [.. prompts];
+    }
 }

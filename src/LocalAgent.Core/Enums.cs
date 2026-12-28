@@ -38,13 +38,6 @@ public enum RestoreType {
     Delete
 }
 
-public enum CycleEnum {
-
-    AssemblingPrompt,
-    Generating,
-    Parsing
-}
-
 public enum StatesEnum {
 
     Deciding,              // model: context -> next call
