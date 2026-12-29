@@ -45,7 +45,9 @@ public sealed class AgentDocumentIndex<TUri>
     }
 
     public string? GetPath(int id)
-        => IdByPath.FirstOrDefault(kvp => kvp.Value == id).Key;
+        => DocumentById.TryGetValue(id, out var doc)
+            ? doc.Path
+            : null;
 
     public IEnumerable<AgentDocument<TUri>> Roots
         => RootIds.Select(id => DocumentById[id]);

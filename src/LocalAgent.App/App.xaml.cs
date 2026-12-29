@@ -13,10 +13,10 @@ public partial class App : Application {
         string userPrompt,
         IProgress<AgentUpdate> progress) {
 
-        if (Link.Loaded is not { } modelInfo)
+        if (Link.Loaded is null)
             return Task.FromResult(false);
 
-        CurrentTask = new AgentTask(this, modelInfo, userPrompt, progress);
+        CurrentTask = new AgentTask(this, userPrompt, progress);
         return StartJob(token => CurrentTask.StartTask(token));
     }
 
@@ -39,7 +39,6 @@ public partial class App : Application {
 
     public readonly string ModelDir;
     public readonly string RestoreDir;
-    public readonly string ReadFilesDir;
 
     public readonly string RestoreJson;
 
@@ -66,12 +65,10 @@ public partial class App : Application {
 
         var modelsDir = Directory.CreateDirectory(Path.Combine(_appRootPath, "Models"));
         var tempDir = Directory.CreateDirectory(Path.Combine(_appRootPath, "Temp"));
-        var restoreDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Read"));
-        var readFilesDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
+        var restoreDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
 
         ModelDir = modelsDir.FullName;
         RestoreDir = restoreDir.FullName;
-        ReadFilesDir = readFilesDir.FullName;
         RestoreJson = Path.Combine(tempDir.FullName, "restore_entries.json");
     }
 

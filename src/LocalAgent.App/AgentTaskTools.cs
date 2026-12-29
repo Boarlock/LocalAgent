@@ -63,23 +63,11 @@ public static class AgentTaskTools {
             return result.TextContent;
         });
 
-        // If conversion fails
-        if (result.Result is not OperationResult.Ok)
-            return result;
-
         // If text is empty or null conversion failed or empty file
         if (string.IsNullOrEmpty(result.Value))
             return result with { Result = OperationResult.UnsupportedFormat };
 
-        var writeResult = await WriteReadFile(doc, result.Value!);
-
-        if (writeResult is not OperationResult.Ok)
-            writeResult = OperationResult.PartialSuccess;
-
-        return result with {
-
-            Result = writeResult
-        };
+        return result;
     }
 
     public static async Task<OperationResult> RenameDocument(
@@ -545,13 +533,4 @@ public static class AgentTaskTools {
             System.Diagnostics.Debug.WriteLine($"Cleanup failed: {ex.Message}");
         }
     }
-
-    private static async Task<OperationResult> WriteReadFile(
-        AgentDocument doc,
-        string text)
-            => await Guard.RunAsync(async () => {
-
-                await File.WriteAllTextAsync(Path.Combine(_app.ReadFilesDir, $"{doc.Id}.txt"), text);
-                return OperationResult.Ok;
-            });
 }

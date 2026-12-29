@@ -8,13 +8,11 @@ public sealed class AgentTask {
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
 
     private readonly App _app;
-    private readonly ModelEntry _modelInfo;
     private readonly string _userPrompt;
     private readonly IProgress<AgentUpdate> _progress;
     private readonly AgentDocumentIndex _documents = new();
     private readonly Machine _machine = new();
     public StatesEnum Phase => (StatesEnum)_machine.CurrentState!.Key.Value;
-    private bool _cachedDocs;
     private bool _cacheIncomplete;
     private int _parseFailures;
     private int _toolFailures;
@@ -26,12 +24,10 @@ public sealed class AgentTask {
 
     public AgentTask(
         App app,
-        ModelEntry modelInfo,
         string userPrompt,
         IProgress<AgentUpdate> progress) {
 
         _app = app;
-        _modelInfo = modelInfo;
         _userPrompt = userPrompt;
         _progress = progress;
 
@@ -41,7 +37,6 @@ public sealed class AgentTask {
 
     private void CacheDocuments(bool clearRestoredEntries) {
 
-        _cachedDocs = false;
         _cacheIncomplete = false;
 
         try {
@@ -53,8 +48,6 @@ public sealed class AgentTask {
             _cacheIncomplete = true;
             Debug.WriteLine($"Document caching aborted: {ex}");
         }
-
-        _cachedDocs = true;
     }
 
     public async Task StartTask(CancellationToken token) {
@@ -155,7 +148,7 @@ public sealed class AgentTask {
             $"REQUEST:\n" +
             $"{_userPrompt}\n" +
             $"TREE:\n" +
-            $"{AgentDocumentManifest<Uri>.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
+            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
             $"LOG:\n" +
             $"{_log}\n" +
             $"FILE:\n" +
@@ -261,7 +254,7 @@ public sealed class AgentTask {
             $"REQUEST:\n" +
             $"{_userPrompt}\n" +
             $"TREE:\n" +
-            $"{AgentDocumentManifest<Uri>.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
+            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
             $"LOG:\n" +
             $"{_log}";
 
