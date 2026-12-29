@@ -4,9 +4,7 @@ using Android.Webkit;
 
 namespace LocalAgent.App;
 
-public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
-
-    private readonly AgentDocumentIndex Documents = documents;
+public static class AgentTaskDocumentCacher {
 
     private static readonly string[] Projection =
         [
@@ -18,9 +16,11 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
 
     private const string Sep = "/";
 
-    public void CacheEnumeratedDirectories(bool clearRestoredEntries) {
+    public static void CacheEnumeratedDirectories(
+        AgentDocumentIndex documents,
+        bool clearRestoredEntries) {
 
-        Documents.Clear(clearRestoredEntries);
+        documents.Clear(clearRestoredEntries);
 
         var context = Android.App.Application.Context;
         var resolver = context.ContentResolver
@@ -30,8 +30,8 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
 
         foreach (Uri treeUri in App.PersistedUris) {
 
-            int rootId = Documents.NextId();
-            Documents.TreeUrisByRootId[rootId] = treeUri;
+            int rootId = documents.NextId();
+            documents.TreeUrisByRootId[rootId] = treeUri;
 
             string name = "Unknown Root";
             string? mime = null;
@@ -87,23 +87,24 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
                 Path: rootPath,
                 Result: result);
 
-            Documents.RootIds.Add(rootId);
-            Documents.DocumentById[rootId] = root;
-            Documents.IdByPath[rootPath] = rootId;
+            documents.RootIds.Add(rootId);
+            documents.DocumentById[rootId] = root;
+            documents.IdByPath[rootPath] = rootId;
 
             if (isDirectory)
-                RecurseDirectories(resolver, root);
+                RecurseDirectories(documents, resolver, root);
         }
     }
 
-    private void RecurseDirectories(
+    private static void RecurseDirectories(
+        AgentDocumentIndex documents,
         ContentResolver resolver,
         AgentDocument parent) {
 
         if (parent.Document is null)
             return;
 
-        if (!Documents.TreeUrisByRootId.TryGetValue(parent.RootId, out Uri? treeUri))
+        if (!documents.TreeUrisByRootId.TryGetValue(parent.RootId, out Uri? treeUri))
             return;
 
         List<int> childIds = [];
@@ -151,7 +152,7 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
                     string uniqueName = DeduplicateName(name, namesSeen);
                     string childPath = parent.Path + uniqueName + (isDirectory ? Sep : string.Empty);
 
-                    int childId = Documents.NextId();
+                    int childId = documents.NextId();
                     AgentDocument child = new(
                         Id: childId,
                         RootId: parent.RootId,
@@ -164,8 +165,8 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
                         Path: childPath,
                         Result: OperationResult.Ok);
 
-                    Documents.DocumentById[childId] = child;
-                    Documents.IdByPath[childPath] = childId;
+                    documents.DocumentById[childId] = child;
+                    documents.IdByPath[childPath] = childId;
                     childIds.Add(childId);
 
                     if (isDirectory)
@@ -175,7 +176,7 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
                 return OperationResult.Ok;
             }, rethrowAbort: true);
         }
-        catch (System.Exception ex) when (App.IsAbort(ex)) {
+        catch (System.Exception ex) when (ExceptionExtensions.IsAbort(ex)) {
 
             // Marker (below) says Cancelled / OutOfMemory, then the abort keeps unwinding.
             listResult = ex.GetOperationResult();
@@ -187,7 +188,7 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
             // The marker is deliberately NOT registered in IdByPath since it is not a real child.
             if (listResult is not OperationResult.Ok) {
 
-                int markerId = Documents.NextId();
+                int markerId = documents.NextId();
                 AgentDocument marker = new(
                     Id: markerId,
                     RootId: parent.RootId,
@@ -200,16 +201,16 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
                     Path: parent.Path,
                     Result: listResult);
 
-                Documents.DocumentById[markerId] = marker;
+                documents.DocumentById[markerId] = marker;
                 childIds.Add(markerId);
             }
 
-            Documents.ChildrenByParentId[parent.Id] = childIds;
+            documents.ChildrenByParentId[parent.Id] = childIds;
         }
 
         // Recurse only after the cursor is closed, so open cursors don't stack with depth.
         foreach (AgentDocument doc in subDirectories)
-            RecurseDirectories(resolver, doc);
+            RecurseDirectories(documents, resolver, doc);
     }
 
     private static string DeduplicateName(
@@ -290,6 +291,11 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
         return NormalizeExtension(System.IO.Path.GetExtension(trimmed));
     }
 
+    private static string NormalizeExtension(string? ext)
+        => string.IsNullOrWhiteSpace(ext)
+            ? string.Empty
+            : ext.Trim().TrimStart('.').ToLowerInvariant();
+
     private static readonly Dictionary<string, string> MimeOverrides = new(StringComparer.OrdinalIgnoreCase) {
 
         ["text/markdown"] = "md",
@@ -299,7 +305,4 @@ public sealed class AgentTaskDocumentCacher(AgentDocumentIndex documents) {
         ["application/x-yaml"] = "yml",
         ["application/toml"] = "toml"
     };
-
-    private static string NormalizeExtension(string? ext)
-        => string.IsNullOrWhiteSpace(ext) ? string.Empty : ext.Trim().TrimStart('.').ToLowerInvariant();
 }

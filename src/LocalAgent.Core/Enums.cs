@@ -85,6 +85,7 @@ public enum OperationResult {
     TimedOut,
     PartialSuccess,
 
+    DirectoryNotEmpty,
     StorageFull,
     DatabaseFailure,
     OutOfMemory,

@@ -4,12 +4,6 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
-    public static MainActivity Activity {
-
-        get => Platform.CurrentActivity as MainActivity
-            ?? throw new InvalidOperationException("MainActivity is unavailable");
-    }
-
     public AgentJob? Job { get; private set; }
 
     public Task<bool> LoadModelRequest(ModelEntry modelEntry)
@@ -38,12 +32,16 @@ public partial class App : Application {
     public void Cancel()
         => Job?.Cancel();
 
-    public ModelLink Link { get; }
+    public ModelLink Link { get; } = new();
     public ModelPrompts Prompts { get; } = new();
 
-    public string AppRootPath { get; } = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
-    public string ModelDir { get; }
-    public string TempDir { get; }
+    private static readonly string _appRootPath = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
+
+    public readonly string ModelDir;
+    public readonly string RestoreDir;
+    public readonly string ReadFilesDir;
+
+    public readonly string RestoreJson;
 
     public AgentTask? CurrentTask { get; private set; }
 
@@ -62,35 +60,33 @@ public partial class App : Application {
         private set => SetProperty(ref _notifications, value);
     }
 
+    public App() {
+
+		InitializeComponent();
+
+        var modelsDir = Directory.CreateDirectory(Path.Combine(_appRootPath, "Models"));
+        var tempDir = Directory.CreateDirectory(Path.Combine(_appRootPath, "Temp"));
+        var restoreDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Read"));
+        var readFilesDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
+
+        ModelDir = modelsDir.FullName;
+        RestoreDir = restoreDir.FullName;
+        ReadFilesDir = readFilesDir.FullName;
+        RestoreJson = Path.Combine(tempDir.FullName, "restore_entries.json");
+    }
+
+    public static MainActivity Activity {
+
+        get => Platform.CurrentActivity as MainActivity
+            ?? throw new InvalidOperationException("MainActivity is unavailable");
+    }
+
     public static Uri[] PersistedUris
         => [ .. Android.App.Application.Context
                .ContentResolver!
                .PersistedUriPermissions
                .Where(p => p?.Uri is not null)
                .Select(p => p.Uri!) ];
-
-    public static bool IsAbort(System.Exception ex)
-        => ex is System.OutOfMemoryException
-            or Java.Lang.OutOfMemoryError
-            or System.OperationCanceledException
-            or Android.OS.OperationCanceledException
-            or Java.Util.Concurrent.CancellationException;
-
-    public App() {
-
-		InitializeComponent();
-
-        var modelsDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Models"));
-        var tempDir = Directory.CreateDirectory(Path.Combine(AppRootPath, "Temp"));
-
-        ModelDir = modelsDir.FullName;
-        TempDir = tempDir.FullName;
-
-        Link = new(ModelDir);
-
-        Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Read"));
-        Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
-    }
 
     protected override Window CreateWindow(IActivationState? activationState)
         => new(new AppShell());
@@ -106,8 +102,8 @@ public partial class App : Application {
             // Anything other than NotificationPermissionNotGiven and Okay means Initialized is false
             Initialized = (result & ~InitializationStatus.NotificationPermissionNotGiven) == 0;
 
-            if (result.HasFlag(InitializationStatus.NotificationPermissionNotGiven))
-                Notifications = false;
+            if (!result.HasFlag(InitializationStatus.NotificationPermissionNotGiven))
+                Notifications = true;
         }
         catch (Exception ex) {
 
@@ -115,7 +111,9 @@ public partial class App : Application {
         }
     }
 
-    private async Task<bool> StartJob(Func<CancellationToken, Task> work) {
+    private async Task<bool> StartJob(
+        Func<CancellationToken,
+        Task> work) {
 
         // Busy / Ignored
         if (Job is not null)

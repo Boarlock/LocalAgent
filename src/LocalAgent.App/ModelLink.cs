@@ -7,7 +7,14 @@ using System.Runtime.InteropServices;
 
 namespace LocalAgent.App;
 
-public sealed class ModelLink(string modelDir) : IDisposable {
+public sealed class ModelLink : IDisposable {
+
+    private readonly App _app;
+
+    public ModelLink() {
+
+        _app = (App)Application.Current!;
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] // Matches C calling convention
     [return: MarshalAs(UnmanagedType.I1)] // Return bool as a single byte
@@ -27,14 +34,13 @@ public sealed class ModelLink(string modelDir) : IDisposable {
     private StatelessExecutor? _executor;
 
     private bool _disposed;
-    private readonly string _modelDir = modelDir;
 
     public async Task LoadModel(
         ModelEntry modelEntry,
         CancellationToken cancellationToken) {
 
         ObjectDisposedException.ThrowIf(_disposed, this);
-        string modelPath = Path.Combine(_modelDir, modelEntry.FileName);
+        string modelPath = Path.Combine(_app.ModelDir, modelEntry.FileName);
 
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
             throw new FileNotFoundException("GGUF model file was not found.", modelPath);
@@ -51,7 +57,7 @@ public sealed class ModelLink(string modelDir) : IDisposable {
 
             var parameters = new ModelParams(modelPath) {
 
-                ContextSize = modelEntry.Profile.ContextSize,
+                ContextSize = ModelCatalog.ContextSize(modelEntry.Id),
                 GpuLayerCount = 0, // Android CPU backend runs layers on CPU
                 Threads = 4,       // Might be modified later
                 BatchThreads = 4   // Used for reading the prompt

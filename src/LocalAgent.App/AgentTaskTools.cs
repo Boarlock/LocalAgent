@@ -6,9 +6,14 @@ using Application = Android.App.Application;
 
 namespace LocalAgent.App;
 
-public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir) {
+public static class AgentTaskTools {
 
-    public AgentDocumentIndex Documents { get; } = documents;
+    private static readonly App _app;
+
+    static AgentTaskTools() {
+
+        _app = (App)Microsoft.Maui.Controls.Application.Current!;
+    }
 
     private static readonly JsonSerializerOptions WriteOptions = new() {
 
@@ -21,15 +26,12 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         DocumentsContract.Document.ColumnDisplayName
         ];
 
-    private readonly string RestoreJson = Path.Combine(tempDir, "restore_entries.json");
-    private readonly string RestorePath = Path.Combine(tempDir, "Restore");
-    private readonly string ReadFilesPath = Path.Combine(tempDir, "Read");
-
-    public async Task<OperationOutcome<string?>> ReadFile(
+    public static async Task<OperationOutcome<string?>> ReadFile(
+        AgentDocumentIndex<Uri> documents,
         int handleId,
         CancellationToken token) {
 
-        var check = CheckDocument(handleId);
+        var check = CheckDocument(documents, handleId);
 
         if (check.Value is not { } doc ||
             check.Result is OperationResult.NotAFile)
@@ -80,17 +82,18 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         };
     }
 
-    public async Task<OperationResult> RenameDocument(
+    public static async Task<OperationResult> RenameDocument(
+        AgentDocumentIndex<Uri> documents,
         int handleId,
         string newName,
         CancellationToken token) {
 
-        var check = CheckDocument(handleId);
+        var check = CheckDocument(documents, handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
 
-        if (Documents.RootIds.Contains(doc.Id))
+        if (documents.RootIds.Contains(doc.Id))
             return OperationResult.CannotModifyRoot;
 
         bool isDirectory = doc.Type is AgentDocumentIndex.DirectoryType;
@@ -115,31 +118,32 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         string newPath = oldPath[..(oldPath.LastIndexOf('/') + 1)] + newName + (isDirectory ? "/" : string.Empty);
 
         // TryGetByPath catches both a file and a folder with that name
-        if (Documents.TryGetByPath(newPath, out _))
+        if (documents.TryGetByPath(newPath, out _))
             return OperationResult.AlreadyExists;
 
-        var result = await RenameCore(doc, newPath, newName, token);
+        var result = await RenameCore(documents, doc, newPath, newName, token);
 
         if (result is not OperationResult.Ok || !isDirectory)
             return result;
 
-        return UpdateChildren(Documents.DocumentById[doc.Id]);
+        return UpdateChildren(documents, documents.DocumentById[doc.Id]);
     }
 
-    private async Task<OperationResult> RenameCore(
+    private static async Task<OperationResult> RenameCore(
+        AgentDocumentIndex<Uri> documents,
         AgentDocument doc,
         string newPath,
         string newName,
         CancellationToken token) {
 
-        if (Documents.IdByPath.ContainsKey(newPath))
+        if (documents.IdByPath.ContainsKey(newPath))
             return OperationResult.AlreadyExists;
 
         return await Guard.RunAsync(async () => {
 
             RestoreEntry entry = new(RestoreType.Rename, doc.Path, newPath);
 
-            var save = await AddRestoreEntryAsync(entry);
+            var save = await AddRestoreEntryAsync(documents, entry);
 
             if (save is not OperationResult.Ok)
                 return save;
@@ -157,14 +161,14 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             if (renamedUri is null) {
 
-                await RemoveRestoreEntryAsync(entry);
+                await RemoveRestoreEntryAsync(documents, entry);
                 return OperationResult.IoError;
             }
 
-            Documents.IdByPath.Remove(doc.Path);
-            Documents.IdByPath[newPath] = doc.Id;
+            documents.IdByPath.Remove(doc.Path);
+            documents.IdByPath[newPath] = doc.Id;
 
-            Documents.DocumentById[doc.Id] = doc with {
+            documents.DocumentById[doc.Id] = doc with {
 
                 Name = newName,
                 Path = newPath,
@@ -176,13 +180,15 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
     }
 
     // The rename already happened, so no cancellation check here
-    private OperationResult UpdateChildren(AgentDocument parent) {
+    private static OperationResult UpdateChildren(
+        AgentDocumentIndex<Uri> documents,
+        AgentDocument parent) {
 
-        if (!Documents.ChildrenByParentId.TryGetValue(parent.Id, out var childIds) ||
+        if (!documents.ChildrenByParentId.TryGetValue(parent.Id, out var childIds) ||
             childIds.Count == 0)
             return OperationResult.Ok;
 
-        Uri treeUri = Documents.TreeUrisByRootId[parent.RootId];
+        Uri treeUri = documents.TreeUrisByRootId[parent.RootId];
         Dictionary<string, string> docIdByName = [];
 
         var result = Guard.Run(() => {
@@ -211,12 +217,12 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
         foreach (int childId in childIds) {
 
-            var child = Documents.DocumentById[childId];
+            var child = documents.DocumentById[childId];
 
             // "(listing incomplete)" marker: shares the parent's path, not in IdByPath
             if (child.Type is "error") {
 
-                Documents.DocumentById[childId] = child with {
+                documents.DocumentById[childId] = child with {
 
                     ParentDocument = parent.Document,
                     Path = parent.Path };
@@ -243,29 +249,29 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
                 Result = uri is null ? OperationResult.NotFound : child.Result
             };
 
-            Documents.IdByPath.Remove(child.Path);
-            Documents.IdByPath[childPath] = childId;
-            Documents.DocumentById[childId] = updated;
+            documents.IdByPath.Remove(child.Path);
+            documents.IdByPath[childPath] = childId;
+            documents.DocumentById[childId] = updated;
 
-            if (uri is null || (childIsDir &&
-                UpdateChildren(updated) is not OperationResult.Ok))
+            if (uri is null || (childIsDir && UpdateChildren(documents, updated) is not OperationResult.Ok))
                 result = OperationResult.PartialSuccess;
         }
 
         return result;
     }
 
-    public async Task<OperationResult> MoveFile(
+    public static async Task<OperationResult> MoveFile(
+        AgentDocumentIndex<Uri> documents,
         int handleId,
         int folderId,
         CancellationToken token) {
 
-        var check = CheckDocument(handleId);
+        var check = CheckDocument(documents, handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
 
-        if (!Documents.DocumentById.TryGetValue(folderId, out var folder))
+        if (!documents.DocumentById.TryGetValue(folderId, out var folder))
             return OperationResult.NotFound;
 
         if (folder.Result is not OperationResult.Ok)
@@ -279,7 +285,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (newPath == doc.Path)
             return OperationResult.SameSourceAndDestination;
 
-        if (Documents.TryGetByPath(newPath, out _))
+        if (documents.TryGetByPath(newPath, out _))
             return OperationResult.AlreadyExists;
 
         if (doc.Document!.Authority != folder.Document!.Authority)
@@ -292,7 +298,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             RestoreEntry entry = new(RestoreType.Moved, doc.Path, newPath);
 
-            var save = await AddRestoreEntryAsync(entry);
+            var save = await AddRestoreEntryAsync(documents, entry);
 
             if (save is not OperationResult.Ok)
                 return save;
@@ -310,25 +316,26 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             if (movedUri is null) {
 
-                await RemoveRestoreEntryAsync(entry);
+                await RemoveRestoreEntryAsync(documents, entry);
                 return OperationResult.IoError;
             }
 
             // Rebuild under the destination's tree, in case it's a different root.
             var newUri = DocumentsContract.BuildDocumentUriUsingTree(
-                Documents.TreeUrisByRootId[folder.RootId],
+                documents.TreeUrisByRootId[folder.RootId],
                 DocumentsContract.GetDocumentId(movedUri)!);
 
-            Documents.Move(doc, folder, newPath, newUri!);
+            documents.Move(doc, folder, newPath, newUri!);
             return OperationResult.Ok;
         });
     }
 
-    public async Task<OperationResult> DeleteFile(
+    public static async Task<OperationResult> DeleteFile(
+        AgentDocumentIndex<Uri> documents,
         int handleId,
         CancellationToken token) {
 
-        var check = CheckDocument(handleId);
+        var check = CheckDocument(documents, handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
@@ -345,7 +352,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             RestoreEntry entry = new(RestoreType.Delete, doc.Path, backupPath);
 
-            var save = await AddRestoreEntryAsync(entry);
+            var save = await AddRestoreEntryAsync(documents, entry);
 
             if (save is not OperationResult.Ok) {
 
@@ -360,23 +367,24 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
             if (!DocumentsContract.DeleteDocument(resolver, doc.Document!)) {
 
                 // Keep the backup if the saved list may still point to it.
-                if (await RemoveRestoreEntryAsync(entry) is OperationResult.Ok)
+                if (await RemoveRestoreEntryAsync(documents, entry) is OperationResult.Ok)
                     TryDeleteLocal(backupPath);
 
                 return OperationResult.IoError;
             }
 
-            Documents.Remove(doc);
+            documents.Remove(doc);
             return OperationResult.Ok;
         });
     }
 
-    public async Task<OperationResult> CreateDirectory(
+    public static async Task<OperationResult> CreateDirectory(
+        AgentDocumentIndex<Uri> documents,
         int parentId,
         string name,
         CancellationToken token) {
 
-        if (!Documents.DocumentById.TryGetValue(parentId, out var parent))
+        if (!documents.DocumentById.TryGetValue(parentId, out var parent))
             return OperationResult.NotFound;
 
         if (parent.Result is not OperationResult.Ok)
@@ -390,7 +398,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
         string newPath = parent.Path + name + "/";
 
-        if (Documents.TryGetByPath(newPath, out _))
+        if (documents.TryGetByPath(newPath, out _))
             return OperationResult.AlreadyExists;
 
         ContentResolver resolver = Application.Context.ContentResolver!
@@ -400,7 +408,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             RestoreEntry entry = new(RestoreType.Created, newPath, newPath);
 
-            var save = await AddRestoreEntryAsync(entry);
+            var save = await AddRestoreEntryAsync(documents, entry);
 
             if (save is not OperationResult.Ok)
                 return save;
@@ -416,12 +424,12 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
             if (createdUri is null) {
 
-                await RemoveRestoreEntryAsync(entry);
+                await RemoveRestoreEntryAsync(documents, entry);
                 return OperationResult.IoError;
             }
 
-            Documents.Add(parent, new(
-                Id: Documents.NextId(),
+            documents.Add(parent, new(
+                Id: documents.NextId(),
                 RootId: parent.RootId,
                 ParentDocument: parent.Document,
                 Document: createdUri,
@@ -437,43 +445,49 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
     }
 
     // Saved BEFORE the operation runs. An entry means "this may have happened".
-    private async Task<OperationResult> AddRestoreEntryAsync(RestoreEntry entry) {
+    private static async Task<OperationResult> AddRestoreEntryAsync(
+        AgentDocumentIndex<Uri> documents,
+        RestoreEntry entry) {
 
-        Documents.RestoreEntries.Add(entry);
+        documents.RestoreEntries.Add(entry);
 
-        var save = await SerializeRestoreEntriesAsync();
+        var save = await SerializeRestoreEntriesAsync(documents);
 
         if (save is not OperationResult.Ok)
-            Documents.RestoreEntries.Remove(entry);
+            documents.RestoreEntries.Remove(entry);
 
         return save;
     }
 
     // Only for operations known not to have happened.
-    private async Task<OperationResult> RemoveRestoreEntryAsync(RestoreEntry entry) {
+    private static async Task<OperationResult> RemoveRestoreEntryAsync(
+        AgentDocumentIndex<Uri> documents,
+        RestoreEntry entry) {
 
-        Documents.RestoreEntries.Remove(entry);
-        return await SerializeRestoreEntriesAsync();
+        documents.RestoreEntries.Remove(entry);
+        return await SerializeRestoreEntriesAsync(documents);
     }
 
-    private async Task<OperationResult> SerializeRestoreEntriesAsync()
+    private static async Task<OperationResult> SerializeRestoreEntriesAsync(AgentDocumentIndex<Uri> documents)
         => await Guard.RunAsync(async () => {
 
-            string tmpPath = RestoreJson + ".tmp";
+            string tmpPath = _app.RestoreJson + ".tmp";
 
             await using (var stream = new FileStream(tmpPath, FileMode.Create, FileAccess.Write)) {
 
-                await JsonSerializer.SerializeAsync(stream, Documents.RestoreEntries, WriteOptions);
+                await JsonSerializer.SerializeAsync(stream, documents.RestoreEntries, WriteOptions);
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(tmpPath, RestoreJson, true);
+            File.Move(tmpPath, _app.RestoreJson, true);
             return OperationResult.Ok;
         });
 
-    private OperationOutcome<AgentDocument?> CheckDocument(int handleId) {
+    private static OperationOutcome<AgentDocument?> CheckDocument(
+        AgentDocumentIndex<Uri> documents,
+        int handleId) {
 
-        if (!Documents.DocumentById.TryGetValue(handleId, out var doc))
+        if (!documents.DocumentById.TryGetValue(handleId, out var doc))
             return new(OperationResult.NotFound, null);
 
         // Keep the result that was stored in the cacher
@@ -486,12 +500,12 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
             return new(OperationResult.NotADirectory, doc);
     }
 
-    private async Task<OperationOutcome<string?>> BackupFile(
+    private static async Task<OperationOutcome<string?>> BackupFile(
         AgentDocument doc,
         ContentResolver resolver)
             => await Guard<string?>.RunAsync(async () => {
 
-                string backupPath = Path.Combine(RestorePath, $"{Guid.NewGuid():N}.bak");
+                string backupPath = Path.Combine(_app.RestoreDir, $"{Guid.NewGuid():N}.bak");
 
                 try {
 
@@ -532,12 +546,12 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         }
     }
 
-    private async Task<OperationResult> WriteReadFile(
+    private static async Task<OperationResult> WriteReadFile(
         AgentDocument doc,
         string text)
             => await Guard.RunAsync(async () => {
 
-                await File.WriteAllTextAsync(Path.Combine(ReadFilesPath, $"{doc.Id}.txt"), text);
+                await File.WriteAllTextAsync(Path.Combine(_app.ReadFilesDir, $"{doc.Id}.txt"), text);
                 return OperationResult.Ok;
             });
 }

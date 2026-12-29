@@ -5,10 +5,10 @@ namespace LocalAgent.App;
 
 public partial class MainPage : ContentPage {
 
-    public App App { get; }
+    private readonly App _app;
 
     public bool PromptingAvailable
-        => IsNotWorking && LoadedSuccessfully && App.Initialized;
+        => IsNotWorking && LoadedSuccessfully && _app.Initialized;
     public bool IsNotWorking
         => !IsWorking;
 
@@ -55,14 +55,14 @@ public partial class MainPage : ContentPage {
 
     public MainPage() {
 
-        App = (App)Application.Current!;
-        App.PropertyChanged += OnAppPropertyChanged;
+        _app = (App)Application.Current!;
+        _app.PropertyChanged += OnAppPropertyChanged;
 
         InitializeComponent();
         BindingContext = this;
     }
 
-    public void OnCancel(object? sender, EventArgs e) => App.Cancel();
+    public void OnCancel(object? sender, EventArgs e) => _app.Cancel();
 
     public async void OnLoadQwen35_2B(object? sender, EventArgs e)
         => await OnLoadModel(ModelCatalog.Qwen35_2B);
@@ -84,7 +84,7 @@ public partial class MainPage : ContentPage {
 
         try {
 
-            var result = await App.LoadModelRequest(modelEntry);
+            var result = await _app.LoadModelRequest(modelEntry);
 
             if (!result)
                 throw new InvalidOperationException("Could not load model or prompt.");
@@ -137,7 +137,7 @@ public partial class MainPage : ContentPage {
                     Output = update.Output;
             });
 
-            bool started = await App.TaskStartRequest(Prompt.Text, progress);
+            bool started = await _app.TaskStartRequest(Prompt.Text, progress);
             Status = started ? "Finished task" : "Task not started";
         }
         catch (System.OperationCanceledException) {
@@ -170,13 +170,13 @@ public partial class MainPage : ContentPage {
 
     private void OnAppPropertyChanged(object? sender, PropertyChangedEventArgs e) {
 
-        if (e.PropertyName == nameof(App.Initialized))
+        if (e.PropertyName == nameof(_app.Initialized))
             OnPropertyChanged(nameof(PromptingAvailable));
     }
 
     private string DiagnoseModelPath(ModelEntry modelEntry) {
 
-        string modelPath = Path.Combine(App.ModelDir, modelEntry.FileName);
+        string modelPath = Path.Combine(_app.ModelDir, modelEntry.FileName);
 
         var dir = Path.GetDirectoryName(modelPath);
         var sb = new System.Text.StringBuilder();

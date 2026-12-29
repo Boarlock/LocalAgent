@@ -48,7 +48,7 @@ public static class ModelCatalog {
     }
 
     // Returning 0 means we cannot give context for this model on this device, aka, incompatible
-    public static int ContextSize(string modelId) {
+    public static uint ContextSize(string modelId) {
 
         if (modelId == Qwen35_2B.Id) {
 

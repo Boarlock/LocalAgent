@@ -3,7 +3,13 @@ namespace LocalAgent.App;
 
 public static class ExceptionExtensions {
 
-    // The reverse of GetOperationResult
+    public static bool IsAbort(System.Exception ex)
+        => ex is System.OutOfMemoryException
+            or Java.Lang.OutOfMemoryError
+            or System.OperationCanceledException
+            or Android.OS.OperationCanceledException
+            or Java.Util.Concurrent.CancellationException;
+
     public static System.Exception ToException(this OperationResult result)
         => result is OperationResult.Cancelled
             ? new OperationCanceledException()

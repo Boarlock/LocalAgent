@@ -8,7 +8,7 @@ public static class Guard {
         bool rethrowAbort = false) {
 
         try { return work(); }
-        catch (System.Exception ex) when (!(rethrowAbort && App.IsAbort(ex))) {
+        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
 
             return ex.GetOperationResult();
         }
@@ -19,7 +19,7 @@ public static class Guard {
         bool rethrowAbort = false) {
 
         try { return await work(); }
-        catch (System.Exception ex) when (!(rethrowAbort && App.IsAbort(ex))) {
+        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
 
             return ex.GetOperationResult();
         }
@@ -33,7 +33,7 @@ public static class Guard<T> {
         bool rethrowAbort = false) {
 
         try { return new(OperationResult.Ok, work()); }
-        catch (System.Exception ex) when (!(rethrowAbort && App.IsAbort(ex))) {
+        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
 
             return new(ex.GetOperationResult(), default);
         }
@@ -44,7 +44,7 @@ public static class Guard<T> {
         bool rethrowAbort = false) {
 
         try { return new(OperationResult.Ok, await work()); }
-        catch (System.Exception ex) when (!(rethrowAbort && App.IsAbort(ex))) {
+        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
 
             return new(ex.GetOperationResult(), default);
         }

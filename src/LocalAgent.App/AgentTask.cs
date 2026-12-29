@@ -1,35 +1,28 @@
 using System.Diagnostics;
-using System.Text;
 
 namespace LocalAgent.App;
 
 public sealed class AgentTask {
 
-    public App App { get; }
-
     public Guid Id { get; } = Guid.NewGuid();
     public DateTimeOffset TimeStarted { get; } = DateTimeOffset.UtcNow;
-    public Machine Machine { get; } = new();
-    public ModelEntry ModelInfo { get; }
 
-    public AgentDocumentIndex Documents { get; } = new();
-    public AgentTaskDocumentCacher Cacher { get; }
-    public AgentTaskTools Tools { get; }
+    private readonly App _app;
+    private readonly ModelEntry _modelInfo;
+    private readonly string _userPrompt;
+    private readonly IProgress<AgentUpdate> _progress;
+    private readonly AgentDocumentIndex _documents = new();
+    private readonly Machine _machine = new();
+    public StatesEnum Phase => (StatesEnum)_machine.CurrentState!.Key.Value;
+    private bool _cachedDocs;
+    private bool _cacheIncomplete;
+    private int _parseFailures;
+    private int _toolFailures;
+    private CancellationToken _token;
 
-    public string UserPrompt { get; }
-    public IProgress<AgentUpdate> Progress { get; }
-
-    public bool CachedDocs { get; private set; }
-    public bool CacheIncomplete { get; private set; }
-    public string Log { get; private set; } = "";
-    public OperationOutcome<string?> ReadFile { get; private set; }
-
-    private StatesEnum Phase => (StatesEnum)Machine.CurrentState!.Key.Value;
-    private CancellationToken Token;
-    private AgentTaskCall? LastCall;
-
-    private int parseFailures;
-    private int toolFailures;
+    private AgentTaskCall? _lastCall;
+    private string _log = "";
+    private OperationOutcome<string?> _readFile;
 
     public AgentTask(
         App app,
@@ -37,60 +30,38 @@ public sealed class AgentTask {
         string userPrompt,
         IProgress<AgentUpdate> progress) {
 
-        App = app;
-
-        Cacher = new(Documents);
-        Tools = new(Documents, app.TempDir);
-
-        ModelInfo = modelInfo;
-        UserPrompt = userPrompt;
-        Progress = progress;
+        _app = app;
+        _modelInfo = modelInfo;
+        _userPrompt = userPrompt;
+        _progress = progress;
 
         foreach (var state in Enum.GetValues<StatesEnum>())
-            Machine.CreateState(state);
+            _machine.CreateState(state);
     }
 
     private void CacheDocuments(bool clearRestoredEntries) {
 
-        CachedDocs = false;
-        CacheIncomplete = false;
+        _cachedDocs = false;
+        _cacheIncomplete = false;
 
         try {
 
-            Cacher.CacheEnumeratedDirectories(clearRestoredEntries);
+            AgentTaskDocumentCacher.CacheEnumeratedDirectories(_documents, clearRestoredEntries);
         }
-        catch (System.Exception ex) when (App.IsAbort(ex)) {
+        catch (System.Exception ex) when (ExceptionExtensions.IsAbort(ex)) {
 
-            AppendToLog(CommandType.System, ex.GetOperationResult(), $"Caching Unsuccessful: {ex.Message}");
-            CacheIncomplete = true;
+            _cacheIncomplete = true;
             Debug.WriteLine($"Document caching aborted: {ex}");
         }
 
-        AppendToLog(CommandType.System, OperationResult.Ok, "Caching Successful");
-        CachedDocs = true;
-    }
-
-    private string GetDocumentManifest() {
-
-        StringBuilder sb = new();
-
-        sb.AppendLine(CacheIncomplete
-            ? "FILESYSTEM|incomplete"
-            : "FILESYSTEM");
-
-        foreach (AgentDocument root in Documents.Roots) {
-
-            AppendManifest(sb, root, true);
-        }
-
-        return sb.ToString();
+        _cachedDocs = true;
     }
 
     public async Task StartTask(CancellationToken token) {
 
         CacheDocuments(clearRestoredEntries: false);
-        Machine.StartState(StatesEnum.Deciding);
-        Token = token;
+        _machine.StartState(StatesEnum.Deciding);
+        _token = token;
 
         try {
 
@@ -99,8 +70,8 @@ public sealed class AgentTask {
                 token.ThrowIfCancellationRequested();
 
                 // 3 errors consecutively is a failure
-                if (parseFailures + toolFailures > 2)
-                    Machine.TransitionState(Machine.GetState(StatesEnum.Failed));
+                if (_parseFailures + _toolFailures > 2)
+                    _machine.TransitionState(_machine.GetState(StatesEnum.Failed));
 
                 StatesEnum next = Phase switch {
 
@@ -134,127 +105,33 @@ public sealed class AgentTask {
         finally { /*report, audit log, clear Temp / Read(was Completing) */ }
     }
 
-    private async Task<OperationOutcome<string?>> DecidePromptModel() {
-
-        string turn =
-            $"REQUEST:\n" +
-            $"{UserPrompt}\n" +
-            $"TREE:\n" +
-            $"{GetDocumentManifest()}\n" +
-            $"LOG:\n" +
-            $"{Log}\n";
-
-        Progress.Report(new(Status: "Thinking..."));
-
-        var (modelPrompt, template) = ModelPrompts.GenerateModelMessage(
-            state: StatesEnum.Deciding,
-            prompt: turn,
-            enableThinking: true);
-
-        string? grammar = template?
-            .Replace("{files}", Documents.GetIds(GrammarType.Files))
-            .Replace("{dirs}", Documents.GetIds(GrammarType.Dirs))
-            .Replace("{items}", Documents.GetIds(GrammarType.Items));
-
-        return await Guard<string?>.RunAsync(
-            () => App.PromptModelRequest(
-                modelPrompt: modelPrompt,
-                temperature: 0f,
-                maxTokens: 256,
-                grammar: grammar,
-                token: Token,
-                progress: Progress),
-            rethrowAbort: true);
-    }
-
-    private static AgentTaskCall? Parse(string reply) {
-
-        reply = reply.Trim();
-
-        if (reply.Length == 0 || reply.Contains('\n'))
-            return null;
-
-        string[] seperated = reply.Trim().Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-
-        return seperated[0] switch {
-
-            "done" when seperated.Length is 1
-                => new(CommandType.Done),
-
-            "ask" when seperated.Length is 1
-                => new(CommandType.Ask),
-
-            "answer" when seperated.Length is 1
-                => new(CommandType.Answer),
-
-            "read" when seperated.Length is 2 && int.TryParse(seperated[1], out int readId)
-                => new(CommandType.Read, readId),
-
-            "del" when seperated.Length is 2 && int.TryParse(seperated[1], out int deleteId)
-                => new(CommandType.Delete, deleteId),
-
-            "mov" when seperated.Length is 3 &&
-                int.TryParse(seperated[1], out int moveId) &&
-                int.TryParse(seperated[2], out int dirId)
-                    => new(CommandType.Move, moveId, dirId),
-
-            "rename" when seperated.Length is 3 &&
-                int.TryParse(seperated[1], out int renameId) &&
-                Unquote(seperated[2]) is { } name
-                    => new(CommandType.Rename, renameId, 0, name),
-
-            "mkdir" when seperated.Length is 3 &&
-                int.TryParse(seperated[1], out int parentId) &&
-                Unquote(seperated[2]) is { } newName
-                    => new(CommandType.MakeDirectory, 0, parentId, newName),
-
-            _ => null
-        };
-    }
-
-    private static string? Unquote(string name) {
-
-        name = name.Trim();
-
-        return (name.Length > 2 &&
-                name[0] == '"' &&
-                name[^1] == '"')
-                    ? name[1..^1]
-                    : null;
-    }
-
-    private void AppendToLog(
-        CommandType callType,
-        OperationResult result,
-        string context)
-        => Log += $"Call: {callType}|Result: {result} - {context}\n";
-
     private async Task<OperationResult> PerformToolCall(AgentTaskCall call) {
 
         switch (call.Type) {
 
             case CommandType.Read:
-                var outcome = await Tools.ReadFile(call.Id, Token);
+                var outcome = await AgentTaskTools.ReadFile(_documents, call.Id, _token);
 
                 // Partial means backup couldn't be stored 
-                if (outcome.Result is
-                    OperationResult.Ok or
-                    OperationResult.PartialSuccess)
-                    ReadFile = outcome;
+                if (outcome.Result is OperationResult.Ok or OperationResult.PartialSuccess) {
+
+                    _readFile = outcome;
+                    return OperationResult.Ok;
+                }
 
                 return outcome.Result;
             case CommandType.Delete:
-                return await Tools.DeleteFile(call.Id, Token);
+                return await AgentTaskTools.DeleteFile(_documents, call.Id, _token);
             case CommandType.Move:
-                return await Tools.MoveFile(call.Id, call.DirId, Token);
+                return await AgentTaskTools.MoveFile(_documents, call.Id, call.DirId, _token);
             case CommandType.Rename:
-                var result = await Tools.RenameDocument(call.Id, call.Text!, Token);
+                var result = await AgentTaskTools.RenameDocument(_documents, call.Id, call.Text!, _token);
 
                 if (result is OperationResult.PartialSuccess) {
 
                     CacheDocuments(clearRestoredEntries: false);
 
-                    if (CacheIncomplete)
+                    if (_cacheIncomplete)
                         throw new AgentTaskException(OperationResult.GeneralFailure);
 
                     return OperationResult.Ok;
@@ -262,7 +139,7 @@ public sealed class AgentTask {
 
                 return result;
             case CommandType.MakeDirectory:
-                return await Tools.CreateDirectory(call.DirId, call.Text!, Token);
+                return await AgentTaskTools.CreateDirectory(_documents, call.DirId, call.Text!, _token);
 
             default:
                 throw new InvalidOperationException($"Unexpected command type: {call.Type}");
@@ -271,22 +148,55 @@ public sealed class AgentTask {
 
     private async Task<StatesEnum> Decide() {
 
-        var replyOutcome = await DecidePromptModel();
+        // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
+        string file = (_readFile.Value ?? "").Replace("<|", "< |");
 
-        if (replyOutcome.Value is not { } reply)
-            throw replyOutcome.Result.ToException();
+        string turn =
+            $"REQUEST:\n" +
+            $"{_userPrompt}\n" +
+            $"TREE:\n" +
+            $"{AgentDocumentManifest<Uri>.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
+            $"LOG:\n" +
+            $"{_log}\n" +
+            $"FILE:\n" +
+            $"{file}";
 
-        var parsedCall = Parse(reply);
+        _progress.Report(new(Status: "Thinking..."));
+
+        var (modelPrompt, template) = ModelPrompts.GenerateModelMessage(
+            state: StatesEnum.Deciding,
+            prompt: turn,
+            enableThinking: true);
+
+        string? grammar = template?
+            .Replace("{files}", _documents.GetIds(GrammarType.Files))
+            .Replace("{dirs}", _documents.GetIds(GrammarType.Dirs))
+            .Replace("{items}", _documents.GetIds(GrammarType.Items));
+
+        var outcome = await Guard<string?>.RunAsync(
+            () => _app.PromptModelRequest(
+                modelPrompt: modelPrompt,
+                temperature: 0f,
+                maxTokens: 256,
+                grammar: grammar,
+                token: _token,
+                progress: _progress),
+            rethrowAbort: true);
+
+        if (outcome.Value is not { } reply)
+            throw outcome.Result.ToException();
+
+        var parsedCall = AgentTaskParser.Parse(reply);
 
         if (parsedCall is null) {
 
-            parseFailures++;
-            AppendToLog(CommandType.Unknown, OperationResult.ParsingFailure, reply);
+            _parseFailures++;
+            _log += $"Call: {CommandType.Unknown}|Result: {OperationResult.ParsingFailure}|Reply: {reply}\n";
             return StatesEnum.Deciding;
         }
 
-        parseFailures = 0;
-        toolFailures = 0;
+        _parseFailures = 0;
+        _toolFailures = 0;
 
         if (parsedCall.Type is
             CommandType.Done or
@@ -294,74 +204,88 @@ public sealed class AgentTask {
             CommandType.Answer)
             return CommandTypeToPhase(parsedCall.Type);
 
-        LastCall = parsedCall;
+        _lastCall = parsedCall;
         return StatesEnum.Executing;
     }
 
     private async Task<StatesEnum> Execute() {
 
-        if (LastCall is null)
+        if (_lastCall is null)
             return StatesEnum.Failed;
 
-        var operationCall = await PerformToolCall(LastCall);
+        if (_lastCall.Type is not CommandType.Read)
+            _readFile = default;
 
-        string context = string.Join(" | ", new[] {
-            LastCall.Id is not 0 ? $"Id: {LastCall.Id}" : null,
-            LastCall.Text,
-            LastCall.DirId is not 0 ? $"DirId: {LastCall.DirId}" : null
-        }.Where(x => x is not null));
+        string? target = _lastCall.Id != 0
+            ? _documents.GetPath(_lastCall.Id)
+            : null;
 
-        AppendToLog(LastCall.Type, operationCall, context);
+        string? into = _lastCall.DirId != 0
+            ? _documents.GetPath(_lastCall.DirId)
+            : null;
 
-        if (operationCall is not OperationResult.Ok)
-            toolFailures++;
+        var toolResult = await PerformToolCall(_lastCall);
+
+        var context = new List<string> {
+
+            $"Call: {_lastCall.Type}",
+            $"Result: {toolResult}"
+        };
+
+        if (target is not null)
+            context.Add($"Target: {target}");
+
+        if (_lastCall.Text is not null)
+            context.Add($"Name: {_lastCall.Text}");
+
+        if (into is not null)
+            context.Add($"Into: {into}");
+
+        _log += string.Join("|", context) + "\n";
+
+        if (toolResult is not OperationResult.Ok)
+            _toolFailures++;
         else {
 
-            parseFailures = 0;
-            toolFailures = 0;
+            _parseFailures = 0;
+            _toolFailures = 0;
         }
 
-        LastCall = null;
+        _lastCall = null;
         return StatesEnum.Deciding;
     }
 
     private async Task<StatesEnum> Compose() {
-
-        // keep file text from closing the chat turn
-        string file = (ReadFile.Value ?? "").Replace("<|", "< |");
-        file = App.Link.SpanTokens(file, 1500).ToString(); // starting budget
-
+        
         string turn =
             $"REQUEST:\n" +
-            $"{UserPrompt}\n" +
+            $"{_userPrompt}\n" +
             $"TREE:\n" +
-            $"{GetDocumentManifest()}\n" +
+            $"{AgentDocumentManifest<Uri>.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
             $"LOG:\n" +
-            $"{Log}\n" +
-            $"FILE:\n" +
-            $"{file}";
+            $"{_log}";
 
         var (modelPrompt, _) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Composing,
             prompt: turn,
             enableThinking: false);
 
-        Progress.Report(new(Status: "Writing..."));
+        _progress.Report(new(Status: "Writing..."));
 
         var outcome = await Guard<string?>.RunAsync(
-            () => App.PromptModelRequest(
+            () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
                 temperature: 0f,
                 maxTokens: 512,
                 grammar: null,
-                Token,
-                Progress),
+                _token,
+                _progress),
             rethrowAbort: true);
 
         if (outcome.Value is not { } reply)
             throw outcome.Result.ToException();
 
-        Progress.Report(new(Output: reply.Trim()));
+        _progress.Report(new(Output: reply.Trim()));
         return StatesEnum.Deciding;
     }
 
@@ -372,43 +296,7 @@ public sealed class AgentTask {
         => throw new NotImplementedException();
 
     private void Go(StatesEnum next)
-        => Machine.TransitionState(Machine.GetState(next));
-
-    private void AppendManifest(
-        StringBuilder sb,
-        AgentDocument parent,
-        bool isRoot) {
-
-        bool notOk = parent.Result is not OperationResult.Ok;
-
-        string type;
-
-        if (notOk)
-            type = $"error:{parent.Result}";
-        else {
-
-            if (isRoot)
-                type = "root";
-            else
-                type = (parent.Type is AgentDocumentIndex.DirectoryType) ? "dir" : "file";
-        }
-
-        sb.AppendLine($"{parent.Id}|{parent.Path}|{type}");
-
-        if (notOk || parent.Type is not AgentDocumentIndex.DirectoryType)
-            return;
-
-        if (!Documents.ChildrenByParentId.TryGetValue(parent.Id, out var children))
-            return;
-
-        foreach (int childId in children) {
-
-            if (!Documents.DocumentById.TryGetValue(childId, out var doc))
-                continue;
-
-            AppendManifest(sb, doc, false);
-        }
-    }
+        => _machine.TransitionState(_machine.GetState(next));
 
     private static StatesEnum CommandTypeToPhase(CommandType type)
         => type switch {
@@ -416,6 +304,7 @@ public sealed class AgentTask {
             CommandType.Done => StatesEnum.Done,
             CommandType.Ask => StatesEnum.AwaitingClarification,
             CommandType.Answer => StatesEnum.Composing,
+
             _ => throw new InvalidOperationException($"Unexpected command type: {type}")
         };
 }
