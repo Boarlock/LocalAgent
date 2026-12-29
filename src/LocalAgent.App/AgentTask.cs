@@ -22,7 +22,7 @@ public sealed class AgentTask {
     public bool CachedDocs { get; private set; }
     public bool CacheIncomplete { get; private set; }
     public string Log { get; private set; } = "";
-    public string? ReadFile { get; private set; }
+    public OperationOutcome<string?> ReadFile { get; private set; }
 
     private StatesEnum Phase => (StatesEnum)Machine.CurrentState!.Key.Value;
     private CancellationToken Token;
@@ -61,10 +61,12 @@ public sealed class AgentTask {
         }
         catch (System.Exception ex) when (App.IsAbort(ex)) {
 
+            AppendToLog(CommandType.System, ex.GetOperationResult(), $"Caching Unsuccessful: {ex.Message}");
             CacheIncomplete = true;
             Debug.WriteLine($"Document caching aborted: {ex}");
         }
 
+        AppendToLog(CommandType.System, OperationResult.Ok, "Caching Successful");
         CachedDocs = true;
     }
 
@@ -96,8 +98,8 @@ public sealed class AgentTask {
 
                 token.ThrowIfCancellationRequested();
 
-                // 3 parsing errors or 2 tool errors consecutively is a failure
-                if (parseFailures > 2 || toolFailures > 1)
+                // 3 errors consecutively is a failure
+                if (parseFailures + toolFailures > 2)
                     Machine.TransitionState(Machine.GetState(StatesEnum.Failed));
 
                 StatesEnum next = Phase switch {
@@ -234,8 +236,11 @@ public sealed class AgentTask {
             case CommandType.Read:
                 var outcome = await Tools.ReadFile(call.Id, Token);
 
-                if (outcome.Result is OperationResult.Ok)
-                    ReadFile = outcome.Value;
+                // Partial means backup couldn't be stored 
+                if (outcome.Result is
+                    OperationResult.Ok or
+                    OperationResult.PartialSuccess)
+                    ReadFile = outcome;
 
                 return outcome.Result;
             case CommandType.Delete:
@@ -250,7 +255,7 @@ public sealed class AgentTask {
                     CacheDocuments(clearRestoredEntries: false);
 
                     if (CacheIncomplete)
-                        return OperationResult.GeneralFailure;
+                        throw new AgentTaskException(OperationResult.GeneralFailure);
 
                     return OperationResult.Ok;
                 }
@@ -281,6 +286,7 @@ public sealed class AgentTask {
         }
 
         parseFailures = 0;
+        toolFailures = 0;
 
         if (parsedCall.Type is
             CommandType.Done or
@@ -309,8 +315,11 @@ public sealed class AgentTask {
 
         if (operationCall is not OperationResult.Ok)
             toolFailures++;
-        else
+        else {
+
+            parseFailures = 0;
             toolFailures = 0;
+        }
 
         LastCall = null;
         return StatesEnum.Deciding;
@@ -319,7 +328,7 @@ public sealed class AgentTask {
     private async Task<StatesEnum> Compose() {
 
         // keep file text from closing the chat turn
-        string file = (ReadFile ?? "").Replace("<|", "< |");
+        string file = (ReadFile.Value ?? "").Replace("<|", "< |");
         file = App.Link.SpanTokens(file, 1500).ToString(); // starting budget
 
         string turn =

@@ -2,7 +2,6 @@ using Android.Content;
 using Android.Provider;
 using MarkItDown.CSharp;
 using System.Text.Json;
-using UglyToad.PdfPig.Graphics.Operations.PathPainting;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -70,7 +69,15 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (string.IsNullOrEmpty(result.Value))
             return result with { Result = OperationResult.UnsupportedFormat };
 
-        return result with { Result = await WriteReadFile(doc, result.Value!, ReadFilesPath) };
+        var writeResult = await WriteReadFile(doc, result.Value!);
+
+        if (writeResult is not OperationResult.Ok)
+            writeResult = OperationResult.PartialSuccess;
+
+        return result with {
+
+            Result = writeResult
+        };
     }
 
     public async Task<OperationResult> RenameDocument(
@@ -525,13 +532,12 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         }
     }
 
-    private static async Task<OperationResult> WriteReadFile(
+    private async Task<OperationResult> WriteReadFile(
         AgentDocument doc,
-        string text,
-        string path)
+        string text)
             => await Guard.RunAsync(async () => {
 
-                await File.WriteAllTextAsync(Path.Combine(path, $"{doc.Id}.txt"), text);
+                await File.WriteAllTextAsync(Path.Combine(ReadFilesPath, $"{doc.Id}.txt"), text);
                 return OperationResult.Ok;
             });
 }

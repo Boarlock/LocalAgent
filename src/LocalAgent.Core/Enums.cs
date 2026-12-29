@@ -3,6 +3,7 @@ namespace LocalAgent.Core;
 
 public enum CommandType {
 
+    System,
     Unknown,
     Done,
     Ask,
