@@ -243,7 +243,19 @@ public sealed class AgentTask {
             case CommandType.Move:
                 return await Tools.MoveFile(call.Id, call.DirId, Token);
             case CommandType.Rename:
-                return await Tools.RenameFile(call.Id, call.Text!, Token);
+                var result = await Tools.RenameDocument(call.Id, call.Text!, Token);
+
+                if (result is OperationResult.PartialSuccess) {
+
+                    CacheDocuments(clearRestoredEntries: false);
+
+                    if (CacheIncomplete)
+                        return OperationResult.GeneralFailure;
+
+                    return OperationResult.Ok;
+                }
+
+                return result;
             case CommandType.MakeDirectory:
                 return await Tools.CreateDirectory(call.DirId, call.Text!, Token);
 

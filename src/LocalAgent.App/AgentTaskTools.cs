@@ -1,8 +1,8 @@
 using Android.Content;
 using Android.Provider;
-using Java.Lang;
 using MarkItDown.CSharp;
 using System.Text.Json;
+using UglyToad.PdfPig.Graphics.Operations.PathPainting;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -11,10 +11,16 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
 
     public AgentDocumentIndex Documents { get; } = documents;
 
-    private readonly JsonSerializerOptions WriteOptions = new() {
+    private static readonly JsonSerializerOptions WriteOptions = new() {
 
         WriteIndented = true
     };
+
+    private static readonly string[] Projection =
+        [
+        DocumentsContract.Document.ColumnDocumentId,
+        DocumentsContract.Document.ColumnDisplayName
+        ];
 
     private readonly string RestoreJson = Path.Combine(tempDir, "restore_entries.json");
     private readonly string RestorePath = Path.Combine(tempDir, "Restore");
@@ -24,17 +30,18 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         int handleId,
         CancellationToken token) {
 
-        var check = CheckFile(handleId);
+        var check = CheckDocument(handleId);
 
-        if (check.Value is not { } doc)
+        if (check.Value is not { } doc ||
+            check.Result is OperationResult.NotAFile)
             return new(check.Result, null);
-
-        ContentResolver resolver = Application.Context.ContentResolver!
-            ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
         var result = await Guard<string?>.RunAsync(async () => {
 
             token.ThrowIfCancellationRequested();
+
+            ContentResolver resolver = Application.Context.ContentResolver!
+                ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
             // Guard handles the exception
             using Stream stream = resolver.OpenInputStream(doc.Document!)
@@ -66,23 +73,57 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         return result with { Result = await WriteReadFile(doc, result.Value!, ReadFilesPath) };
     }
 
-    public async Task<OperationResult> RenameFile(
+    public async Task<OperationResult> RenameDocument(
         int handleId,
         string newName,
         CancellationToken token) {
 
-        var check = CheckFile(handleId);
+        var check = CheckDocument(handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
 
-        if (!TextValidator.IsValidFileName(newName))
+        if (Documents.RootIds.Contains(doc.Id))
+            return OperationResult.CannotModifyRoot;
+
+        bool isDirectory = doc.Type is AgentDocumentIndex.DirectoryType;
+
+        // Keep the file's extension, including its casing
+        if (!isDirectory && doc.Extension.Length > 0 &&
+            doc.Name.EndsWith("." + doc.Extension, StringComparison.OrdinalIgnoreCase)) {
+
+            string suffix = doc.Name[^(doc.Extension.Length + 1)..];
+
+            if (!newName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                newName += suffix;
+        }
+
+        if (newName == doc.Name)
+            return OperationResult.AlreadyExists;
+
+        if (!TextValidator.IsValidDocumentName(newName))
             return OperationResult.InvalidName;
 
-        ContentResolver resolver = Application.Context.ContentResolver!
-            ?? throw new InvalidOperationException("ContentResolver unavailable.");
+        string oldPath = doc.Path.TrimEnd('/');
+        string newPath = oldPath[..(oldPath.LastIndexOf('/') + 1)] + newName + (isDirectory ? "/" : string.Empty);
 
-        string newPath = doc.Path[..(doc.Path.LastIndexOf('/') + 1)] + newName;
+        // TryGetByPath catches both a file and a folder with that name
+        if (Documents.TryGetByPath(newPath, out _))
+            return OperationResult.AlreadyExists;
+
+        var result = await RenameCore(doc, newPath, newName, token);
+
+        if (result is not OperationResult.Ok || !isDirectory)
+            return result;
+
+        return UpdateChildren(Documents.DocumentById[doc.Id]);
+    }
+
+    private async Task<OperationResult> RenameCore(
+        AgentDocument doc,
+        string newPath,
+        string newName,
+        CancellationToken token) {
 
         if (Documents.IdByPath.ContainsKey(newPath))
             return OperationResult.AlreadyExists;
@@ -97,6 +138,9 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
                 return save;
 
             token.ThrowIfCancellationRequested();
+
+            ContentResolver resolver = Application.Context.ContentResolver!
+                ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
             // If this throws, the outcome is unknown, so the entry stays.
             var renamedUri = DocumentsContract.RenameDocument(
@@ -116,7 +160,6 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
             Documents.DocumentById[doc.Id] = doc with {
 
                 Name = newName,
-                Extension = Path.GetExtension(newName).TrimStart('.').ToLowerInvariant(),
                 Path = newPath,
                 Document = renamedUri
             };
@@ -125,12 +168,92 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         });
     }
 
+    // The rename already happened, so no cancellation check here
+    private OperationResult UpdateChildren(AgentDocument parent) {
+
+        if (!Documents.ChildrenByParentId.TryGetValue(parent.Id, out var childIds) ||
+            childIds.Count == 0)
+            return OperationResult.Ok;
+
+        Uri treeUri = Documents.TreeUrisByRootId[parent.RootId];
+        Dictionary<string, string> docIdByName = [];
+
+        var result = Guard.Run(() => {
+
+            string dirDocId = DocumentsContract.GetDocumentId(parent.Document)!;
+            Uri childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, dirDocId)!;
+
+            using var cursor = Application.Context.ContentResolver!.Query(childrenUri, Projection, null, null, null);
+
+            if (cursor is null)
+                return OperationResult.ProviderUnavailable;
+
+            int idCol = cursor.GetColumnIndexOrThrow(Projection[0]);
+            int nameCol = cursor.GetColumnIndexOrThrow(Projection[1]);
+
+            while (cursor.MoveToNext())
+                docIdByName[cursor.GetString(nameCol)!] = cursor.GetString(idCol)!;
+
+            return OperationResult.Ok;
+        });
+
+        if (result is not OperationResult.Ok)
+            return OperationResult.PartialSuccess;
+
+        result = OperationResult.Ok;
+
+        foreach (int childId in childIds) {
+
+            var child = Documents.DocumentById[childId];
+
+            // "(listing incomplete)" marker: shares the parent's path, not in IdByPath
+            if (child.Type is "error") {
+
+                Documents.DocumentById[childId] = child with {
+
+                    ParentDocument = parent.Document,
+                    Path = parent.Path };
+
+                continue;
+            }
+
+            bool childIsDir = child.Type is AgentDocumentIndex.DirectoryType;
+
+            string childName = child.Path.TrimEnd('/');
+            childName = childName[(childName.LastIndexOf('/') + 1)..];
+
+            string childPath = parent.Path + childName + (childIsDir ? "/" : "");
+
+            Uri? uri = docIdByName.TryGetValue(child.Name, out var docId)
+                ? DocumentsContract.BuildDocumentUriUsingTree(treeUri, docId)
+                : null;
+
+            var updated = child with {
+
+                ParentDocument = parent.Document,
+                Document = uri,
+                Path = childPath,
+                Result = uri is null ? OperationResult.NotFound : child.Result
+            };
+
+            Documents.IdByPath.Remove(child.Path);
+            Documents.IdByPath[childPath] = childId;
+            Documents.DocumentById[childId] = updated;
+
+            if (uri is null || (childIsDir &&
+                UpdateChildren(updated) is not OperationResult.Ok))
+                result = OperationResult.PartialSuccess;
+        }
+
+        return result;
+    }
+
     public async Task<OperationResult> MoveFile(
         int handleId,
         int folderId,
         CancellationToken token) {
 
-        var check = CheckFile(handleId);
+        var check = CheckDocument(handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
@@ -198,7 +321,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         int handleId,
         CancellationToken token) {
 
-        var check = CheckFile(handleId);
+        var check = CheckDocument(handleId);
 
         if (check.Value is not { } doc)
             return check.Result;
@@ -255,7 +378,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
         if (parent.Type is not AgentDocumentIndex.DirectoryType)
             return OperationResult.NotADirectory;
 
-        if (!TextValidator.IsValidFileName(name))
+        if (!TextValidator.IsValidDocumentName(name))
             return OperationResult.InvalidName;
 
         string newPath = parent.Path + name + "/";
@@ -341,7 +464,7 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
             return OperationResult.Ok;
         });
 
-    private OperationOutcome<AgentDocument?> CheckFile(int handleId) {
+    private OperationOutcome<AgentDocument?> CheckDocument(int handleId) {
 
         if (!Documents.DocumentById.TryGetValue(handleId, out var doc))
             return new(OperationResult.NotFound, null);
@@ -351,9 +474,9 @@ public sealed class AgentTaskTools(AgentDocumentIndex documents, string tempDir)
             return new(doc.Result, null);
 
         if (doc.Type is AgentDocumentIndex.DirectoryType)
-            return new(OperationResult.NotAFile, null);
-
-        return new(OperationResult.Ok, doc);
+            return new(OperationResult.NotAFile, doc);
+        else
+            return new(OperationResult.NotADirectory, doc);
     }
 
     private async Task<OperationOutcome<string?>> BackupFile(

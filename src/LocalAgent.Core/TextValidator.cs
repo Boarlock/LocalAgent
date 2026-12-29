@@ -18,7 +18,7 @@ public partial class TextValidator {
     [GeneratedRegex(@"^=== [a-z]+ ===", RegexOptions.Multiline)]
     private static partial Regex PromptSectionSeperator();
 
-    public static bool IsValidFileName(string input)
+    public static bool IsValidDocumentName(string input)
         => !string.IsNullOrWhiteSpace(input)
             && input is not ("." or "..")
             && Encoding.UTF8.GetByteCount(input) <= 255
