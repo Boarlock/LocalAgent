@@ -2,6 +2,8 @@ using Android.Content;
 using Android.Provider;
 using MarkItDown.CSharp;
 using System.Text.Json;
+using UglyToad.PdfPig.Graphics.Operations.PathPainting;
+using static Android.Provider.ContactsContract;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -87,7 +89,8 @@ public static class AgentTaskTools {
         bool isDirectory = doc.Type is AgentDocumentIndex.DirectoryType;
 
         // Keep the file's extension, including its casing
-        if (!isDirectory && doc.Extension.Length > 0 &&
+        if (!isDirectory &&
+            doc.Extension.Length > 0 &&
             doc.Name.EndsWith("." + doc.Extension, StringComparison.OrdinalIgnoreCase)) {
 
             string suffix = doc.Name[^(doc.Extension.Length + 1)..];
@@ -105,8 +108,7 @@ public static class AgentTaskTools {
         string oldPath = doc.Path.TrimEnd('/');
         string newPath = oldPath[..(oldPath.LastIndexOf('/') + 1)] + newName + (isDirectory ? "/" : string.Empty);
 
-        // TryGetByPath catches both a file and a folder with that name
-        if (documents.TryGetByPath(newPath, out _))
+        if (documents.PathExist(newPath))
             return OperationResult.AlreadyExists;
 
         var result = await RenameCore(documents, doc, newPath, newName, token);
@@ -122,12 +124,8 @@ public static class AgentTaskTools {
         AgentDocument doc,
         string newPath,
         string newName,
-        CancellationToken token) {
-
-        if (documents.IdByPath.ContainsKey(newPath))
-            return OperationResult.AlreadyExists;
-
-        return await Guard.RunAsync(async () => {
+        CancellationToken token)
+        => await Guard.RunAsync(async () => {
 
             RestoreEntry entry = new(RestoreType.Rename, doc.Path, newPath);
 
@@ -153,21 +151,16 @@ public static class AgentTaskTools {
                 return OperationResult.IoError;
             }
 
-            documents.IdByPath.Remove(doc.Path);
-            documents.IdByPath[newPath] = doc.Id;
-
-            documents.DocumentById[doc.Id] = doc with {
+            documents.UpdateDocument(doc with {
 
                 Name = newName,
                 Path = newPath,
                 Document = renamedUri
-            };
+            });
 
             return OperationResult.Ok;
         });
-    }
-
-    // The rename already happened, so no cancellation check here
+    
     private static OperationResult UpdateChildren(
         AgentDocumentIndex<Uri> documents,
         AgentDocument parent) {
@@ -237,9 +230,7 @@ public static class AgentTaskTools {
                 Result = uri is null ? OperationResult.NotFound : child.Result
             };
 
-            documents.IdByPath.Remove(child.Path);
-            documents.IdByPath[childPath] = childId;
-            documents.DocumentById[childId] = updated;
+            documents.UpdateDocument(updated);
 
             if (uri is null || (childIsDir && UpdateChildren(documents, updated) is not OperationResult.Ok))
                 result = OperationResult.PartialSuccess;
@@ -259,64 +250,88 @@ public static class AgentTaskTools {
         if (check.Value is not { } doc)
             return check.Result;
 
+        if (documents.RootIds.Contains(doc.Id))
+            return OperationResult.CannotModifyRoot;
+
         if (!documents.DocumentById.TryGetValue(folderId, out var folder))
             return OperationResult.NotFound;
 
         if (folder.Result is not OperationResult.Ok)
             return folder.Result;
 
-        if (folder.Type is not AgentDocumentIndex.DirectoryType)
-            return OperationResult.NotADirectory;
+        if (folder.Path.Contains(doc.Path))
+            return OperationResult.DestinationInsideSource;
 
         string newPath = folder.Path + doc.Name;
 
         if (newPath == doc.Path)
             return OperationResult.SameSourceAndDestination;
 
-        if (documents.TryGetByPath(newPath, out _))
+        if (documents.PathExist(newPath))
             return OperationResult.AlreadyExists;
 
         if (doc.Document!.Authority != folder.Document!.Authority)
             return OperationResult.CrossProviderMove;
 
+        var result = await MoveCore(documents, doc, folder, newPath, token);
+
+        if (result is not OperationResult.Ok ||
+            doc.Type is not AgentDocumentIndex.DirectoryType)
+            return result;
+
+        return UpdateChildren(documents, documents.DocumentById[doc.Id]);
+    }
+
+    private static async Task<OperationResult> MoveCore(
+        AgentDocumentIndex<Uri> documents,
+        AgentDocument doc,
+        AgentDocument folder,
+        string newPath,
+        CancellationToken token)
+        => await Guard.RunAsync(async () => {
+
+        RestoreEntry entry = new(RestoreType.Moved, doc.Path, newPath);
+
+        var save = await AddRestoreEntryAsync(documents, entry);
+
+        if (save is not OperationResult.Ok)
+            return save;
+
+        string newName = Path.GetFileName(newPath);
+
+        token.ThrowIfCancellationRequested();
+
         ContentResolver resolver = Application.Context.ContentResolver!
             ?? throw new InvalidOperationException("ContentResolver unavailable.");
 
-        return await Guard.RunAsync(async () => {
+        // If this throws, the outcome is unknown, so the entry stays.
+        var movedUri = DocumentsContract.MoveDocument(
+            resolver,
+            doc.Document!,
+            doc.ParentDocument!,
+            folder.Document!);
 
-            RestoreEntry entry = new(RestoreType.Moved, doc.Path, newPath);
+        if (movedUri is null) {
 
-            var save = await AddRestoreEntryAsync(documents, entry);
+            await RemoveRestoreEntryAsync(documents, entry);
+            return OperationResult.IoError;
+        }
 
-            if (save is not OperationResult.Ok)
-                return save;
+        // Rebuild under the destination's tree, in case it's a different root.
+        var newUri = DocumentsContract.BuildDocumentUriUsingTree(
+            documents.TreeUrisByRootId[folder.RootId],
+            DocumentsContract.GetDocumentId(movedUri)!);
 
-            string newName = Path.GetFileName(newPath);
+        documents.UpdateDocument(doc with {
 
-            token.ThrowIfCancellationRequested();
-
-            // If this throws, the outcome is unknown, so the entry stays.
-            var movedUri = DocumentsContract.MoveDocument(
-                resolver,
-                doc.Document!,
-                doc.ParentDocument!,
-                folder.Document!);
-
-            if (movedUri is null) {
-
-                await RemoveRestoreEntryAsync(documents, entry);
-                return OperationResult.IoError;
-            }
-
-            // Rebuild under the destination's tree, in case it's a different root.
-            var newUri = DocumentsContract.BuildDocumentUriUsingTree(
-                documents.TreeUrisByRootId[folder.RootId],
-                DocumentsContract.GetDocumentId(movedUri)!);
-
-            documents.Move(doc, folder, newPath, newUri!);
-            return OperationResult.Ok;
+            RootId = folder.RootId,
+            ParentDocument = folder.Document,
+            Document = newUri,
+            Path = newPath
         });
-    }
+
+        return OperationResult.Ok;
+    });
 
     public static async Task<OperationResult> DeleteFile(
         AgentDocumentIndex<Uri> documents,
@@ -362,6 +377,7 @@ public static class AgentTaskTools {
             }
 
             documents.Remove(doc);
+
             return OperationResult.Ok;
         });
     }
@@ -386,7 +402,7 @@ public static class AgentTaskTools {
 
         string newPath = parent.Path + name + "/";
 
-        if (documents.TryGetByPath(newPath, out _))
+        if (documents.PathExist(newPath))
             return OperationResult.AlreadyExists;
 
         ContentResolver resolver = Application.Context.ContentResolver!

@@ -62,45 +62,23 @@ public sealed class AgentDocumentIndex<TUri>
                 break;
     }
 
-    public void Move(
-        AgentDocument<TUri> doc,
-        AgentDocument<TUri> folder,
-        string newPath,
-        TUri newUri) {
+    // Does not recursively Update children, callers are expected to do that
+    public void UpdateDocument(AgentDocument<TUri> doc) {
 
-        Remove(doc);
+        string oldPath = DocumentById[doc.Id].Path;
 
-        DocumentById[doc.Id] = doc with {
-            RootId = folder.RootId,
-            ParentDocument = folder.Document,
-            Document = newUri,
-            Path = newPath
-        };
-        IdByPath[newPath] = doc.Id;
-
-        if (!ChildrenByParentId.TryGetValue(folder.Id, out var children))
-            ChildrenByParentId[folder.Id] = children = [];
-
-        children.Add(doc.Id);
+        DocumentById[doc.Id] = doc;
+        IdByPath.Remove(oldPath);
+        IdByPath[doc.Path] = doc.Id;
     }
 
-    public bool TryGetByPath(
-        string path,
-        out AgentDocument<TUri>? doc) {
+    public bool PathExist(string path) {
 
         string bare = path.TrimEnd('/');
 
-        if ((IdByPath.TryGetValue(path, out int id) ||
-            IdByPath.TryGetValue(bare, out id) ||
-            IdByPath.TryGetValue(bare + "/", out id)) &&
-            DocumentById.TryGetValue(id, out var found)) {
-
-            doc = found;
-            return true;
-        }
-
-        doc = null;
-        return false;
+        return IdByPath.ContainsKey(path) ||
+            IdByPath.ContainsKey(bare) ||
+            IdByPath.ContainsKey(bare + "/");
     }
 
     public string GetIds(GrammarType type) {
