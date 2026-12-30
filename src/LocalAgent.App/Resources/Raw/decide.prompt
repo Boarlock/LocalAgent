@@ -2,12 +2,13 @@
 REQUEST: What the user wants.
 TREE: File and dir manifest, formatted as <ID>|<PATH>|<TYPE>.
 LOG: Previous tool calls and their results.
+FILE: Raw read file text converted from the last read tool call.
 
 <ID>: The identification number for a root, dir, or file.
 <PATH>: The full path from root to a dir or file.
 <TYPE>: Either root, dir or file.
 
-Determine the next step needed to fulfill REQUEST. Consider REQUEST, TREE, and LOG as a whole. Use TREE to identify documents and their relationships. Use LOG to determine what has already happened.
+Determine the next step needed to fulfill REQUEST. Consider REQUEST, TREE, LOG and FILE (when present) as a whole. Use TREE to identify documents and their relationships. Use LOG to determine what has already happened.
 
 Tool calls, you have no other tool calls:
 

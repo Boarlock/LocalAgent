@@ -5,7 +5,9 @@ public static class ModelInferenceStates {
 
     public static readonly StatesEnum[] All =
         [
-        StatesEnum.Deciding,
-        StatesEnum.Composing
+        StatesEnum.Decide,
+        StatesEnum.Answer,
+        StatesEnum.Ask,
+        StatesEnum.Resolve
         ];
 }

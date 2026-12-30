@@ -1,0 +1,19 @@
+=== phase ===
+REQUEST: What the user wants.
+TREE: File and dir manifest, formatted as <ID>|<PATH>|<TYPE>.
+LOG: Previous tool calls and their results.
+QA: The clarification question asked and the user's answer.
+FILE: Raw read file text converted from the last read tool call.
+
+<ID>: The identification number for a root, dir, or file.
+<PATH>: The full path from root to a dir or file.
+<TYPE>: Either root, dir or file.
+
+Determine whether QA resolves the ambiguity enough to continue executing REQUEST, or whether the task should be cancelled.
+
+Choose one outcome:
+1. If QA provides a usable answer or clear direction for REQUEST, output continue.
+2. If the user declines, cannot answer, contradicts REQUEST, or it is still impossible to proceed, output cancel.
+
+=== grammar ===
+root ::= "continue" | "cancel"

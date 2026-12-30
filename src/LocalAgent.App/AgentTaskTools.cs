@@ -41,11 +41,8 @@ public static class AgentTaskTools {
 
             token.ThrowIfCancellationRequested();
 
-            ContentResolver resolver = Application.Context.ContentResolver!
-                ?? throw new InvalidOperationException("ContentResolver unavailable.");
-
             // Guard handles the exception
-            using Stream stream = resolver.OpenInputStream(doc.Document!)
+            using Stream stream = Application.Context.ContentResolver!.OpenInputStream(doc.Document!)
                 ?? throw new Java.Lang.IllegalStateException("Input stream is null");
 
             using var converter = new Converter();
@@ -223,8 +220,6 @@ public static class AgentTaskTools {
 
             if (result is OperationResult.Ok) {
 
-                string newName = Path.GetFileName(newPath);
-
                 // Rebuild under the destination's tree, in case it's a different root.
                 var newUri = DocumentsContract.BuildDocumentUriUsingTree(
                     documents.TreeUrisByRootId[folder.RootId],
@@ -330,9 +325,6 @@ public static class AgentTaskTools {
         if (documents.PathExist(newPath))
             return OperationResult.AlreadyExists;
 
-        ContentResolver resolver = Application.Context.ContentResolver!
-            ?? throw new InvalidOperationException("ContentResolver unavailable.");
-
         return await Guard.RunAsync(async () => {
 
             Uri? created = null;
@@ -341,7 +333,7 @@ public static class AgentTaskTools {
                 documents,
                 new(RestoreType.Created, newPath, newPath),
                 () => (created = DocumentsContract.CreateDocument(
-                resolver,
+                Application.Context.ContentResolver!,
                 parent.Document!,
                 DocumentsContract.Document.MimeTypeDir,
                 name)) is not null,
@@ -390,33 +382,31 @@ public static class AgentTaskTools {
         Action? onFaileToSave = null)
         => await Guard.RunAsync(async () => {
 
-        // Check before saving, so a cancel leaves no entry behind
-        token.ThrowIfCancellationRequested();
+            // Check before saving, so a cancel leaves no entry behind
+            token.ThrowIfCancellationRequested();
 
-        documents.RestoreEntries.Add(entry);
+            documents.RestoreEntries.Add(entry);
 
-        var save = await SerializeRestoreEntriesAsync(documents);
+            var save = await SerializeRestoreEntriesAsync(documents);
 
-        if (save is not OperationResult.Ok)
+            if (save is not OperationResult.Ok) {
+
+                documents.RestoreEntries.Remove(entry);
+                onFaileToSave?.Invoke();
+                return save;
+            }
+
+            // If this throws, the outcome is unknown, so the entry stays
+            if (operation())
+                return OperationResult.Ok;
+
             documents.RestoreEntries.Remove(entry);
 
-        if (save is not OperationResult.Ok) {
+            if (await SerializeRestoreEntriesAsync(documents) is OperationResult.Ok)
+                onFaileToSave?.Invoke();
 
-            onFaileToSave?.Invoke();
-            return save;
-        }
-
-        // If this throws, the outcome is unknown, so the entry stays
-        if (operation())
-            return OperationResult.Ok;
-
-        documents.RestoreEntries.Remove(entry);
-
-        if (await SerializeRestoreEntriesAsync(documents) is OperationResult.Ok)
-            onFaileToSave?.Invoke();
-
-        return OperationResult.IoError;
-    });
+            return OperationResult.IoError;
+        });
 
     private static async Task<OperationResult> SerializeRestoreEntriesAsync(AgentDocumentIndex<Uri> documents)
         => await Guard.RunAsync(async () => {

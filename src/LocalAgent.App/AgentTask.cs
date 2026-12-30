@@ -51,7 +51,7 @@ public sealed class AgentTask {
     public async Task StartTask(CancellationToken token) {
 
         CacheDocuments(clearRestoredEntries: false);
-        _machine.StartState(StatesEnum.Deciding);
+        _machine.StartState(StatesEnum.Decide);
         _token = token;
 
         try {
@@ -62,14 +62,13 @@ public sealed class AgentTask {
 
                 StatesEnum next = Phase switch {
 
-                    StatesEnum.Deciding => await Decide(),
-                    StatesEnum.Executing => await Execute(),
-                    StatesEnum.Composing => await Compose(),
-                    StatesEnum.AwaitingApproval => await AwaitApproval(),
-                    StatesEnum.AwaitingClarification => await AwaitClarification(),
+                    StatesEnum.Decide => await Decide(),
+                    StatesEnum.Execute => await Execute(),
+                    StatesEnum.Answer => await Answer(),
+                    StatesEnum.Ask => await Ask(),
 
-                    StatesEnum.Cancelled => throw new OperationCanceledException(),
-                    StatesEnum.Failed => throw new InvalidOperationException(),
+                    StatesEnum.Cancel => throw new OperationCanceledException(),
+                    StatesEnum.Fail => throw new InvalidOperationException(),
                     _ => throw new InvalidOperationException()
                 };
 
@@ -81,16 +80,19 @@ public sealed class AgentTask {
         // Machine blocks transitions when already in them so using Go here is fine
         catch (OperationCanceledException) {
 
-            Go(StatesEnum.Cancelled);
+            Go(StatesEnum.Cancel);
             throw;
         }
         catch {
 
-            Go(StatesEnum.Failed);
+            Go(StatesEnum.Fail);
             throw;
         }
         finally { /*report, audit log, clear Temp / Read(was Completing) */ }
     }
+
+    private void Go(StatesEnum next)
+        => _machine.TransitionState(_machine.GetState(next));
 
     private async Task<OperationResult> PerformToolCall(AgentTaskCall call) {
 
@@ -100,6 +102,11 @@ public sealed class AgentTask {
 
             case CommandType.Read:
                 var outcome = await AgentTaskTools.ReadFile(_documents, call.Id, _token);
+
+                // Preserves data even if operation didn't complete successfully / interrupted read
+                if (outcome.Value is not null)
+                    _readFile = outcome;
+
                 return outcome.Result;
             case CommandType.Delete:
                 result = await AgentTaskTools.DeleteFile(_documents, call.Id, _token);
@@ -123,9 +130,11 @@ public sealed class AgentTask {
 
             if (_cacheIncomplete)
                 throw new AgentTaskException(OperationResult.GeneralFailure);
+
+            return OperationResult.Ok;
         }
 
-        return OperationResult.Ok;
+        return result;
     }
 
     private async Task<StatesEnum> Decide() {
@@ -146,9 +155,9 @@ public sealed class AgentTask {
         _progress.Report(new(Status: "Thinking..."));
 
         var (modelPrompt, template) = ModelPrompts.GenerateModelMessage(
-            state: StatesEnum.Deciding,
+            state: StatesEnum.Decide,
             prompt: turn,
-            enableThinking: true);
+            enableThinking: false);
 
         string? grammar = template?
             .Replace("{files}", _documents.GetIds(GrammarType.Files))
@@ -168,29 +177,28 @@ public sealed class AgentTask {
         if (outcome.Value is not { } reply)
             throw outcome.Result.ToException();
 
-        var parsedCall = AgentTaskParser.Parse(reply);
+        var parsedCall = AgentTaskParser.ParseDecide(reply);
 
         if (parsedCall is null) {
 
             // Add logic for failures
-            _log += $"Call: {CommandType.Unknown}|Result: {OperationResult.ParsingFailure}|Reply: {reply}\n";
-            return StatesEnum.Deciding;
+            return StatesEnum.Decide;
         }
 
         if (parsedCall.Type is
             CommandType.Done or
             CommandType.Ask or
             CommandType.Answer)
-            return CommandTypeToPhase(parsedCall.Type);
+            return (StatesEnum)parsedCall.Type;
 
         _lastCall = parsedCall;
-        return StatesEnum.Executing;
+        return StatesEnum.Execute;
     }
 
     private async Task<StatesEnum> Execute() {
 
         if (_lastCall is null)
-            return StatesEnum.Failed;
+            return StatesEnum.Fail;
 
         if (_lastCall.Type is not CommandType.Read)
             _readFile = default;
@@ -228,22 +236,27 @@ public sealed class AgentTask {
         }
 
         _lastCall = null;
-        return StatesEnum.Deciding;
+        return StatesEnum.Decide;
     }
 
-    private async Task<StatesEnum> Compose() {
-        
-        string turn =
+    private async Task<StatesEnum> Answer() {
+
+        // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
+        string file = (_readFile.Value ?? "").Replace("<|", "< |");
+
+        string final =
             $"REQUEST:\n" +
             $"{_userPrompt}\n" +
             $"TREE:\n" +
             $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
             $"LOG:\n" +
-            $"{_log}";
+            $"{_log}\n" +
+            $"FILE:\n" +
+            $"{file}";
 
         var (modelPrompt, _) = ModelPrompts.GenerateModelMessage(
-            state: StatesEnum.Composing,
-            prompt: turn,
+            state: StatesEnum.Answer,
+            prompt: final,
             enableThinking: false);
 
         _progress.Report(new(Status: "Writing..."));
@@ -262,25 +275,87 @@ public sealed class AgentTask {
             throw outcome.Result.ToException();
 
         _progress.Report(new(Output: reply.Trim()));
-        return StatesEnum.Deciding;
+
+        return StatesEnum.Done;
     }
 
-    private Task<StatesEnum> AwaitApproval()
-        => throw new NotImplementedException();
+    private async Task<StatesEnum> Ask() {
 
-    private Task<StatesEnum> AwaitClarification()
-        => throw new NotImplementedException();
+        // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
+        string file = (_readFile.Value ?? "").Replace("<|", "< |");
 
-    private void Go(StatesEnum next)
-        => _machine.TransitionState(_machine.GetState(next));
+        string qa =
+            $"REQUEST:\n" +
+            $"{_userPrompt}\n" +
+            $"TREE:\n" +
+            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
+            $"LOG:\n" +
+            $"{_log}\n" +
+            $"FILE:\n" +
+            $"{file}";
 
-    private static StatesEnum CommandTypeToPhase(CommandType type)
-        => type switch {
+        var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
+            state: StatesEnum.Ask,
+            prompt: qa,
+            enableThinking: false);
 
-            CommandType.Done => StatesEnum.Done,
-            CommandType.Ask => StatesEnum.AwaitingClarification,
-            CommandType.Answer => StatesEnum.Composing,
+        _progress.Report(new(Status: "Writing..."));
 
-            _ => throw new InvalidOperationException($"Unexpected command type: {type}")
-        };
+        var outcome = await Guard<string?>.RunAsync(
+            () => _app.PromptModelRequest(
+                modelPrompt: modelPrompt,
+                temperature: 0f,
+                maxTokens: 512,
+                grammar: null,
+                _token,
+                _progress),
+            rethrowAbort: true);
+
+        if (outcome.Value is not { } reply)
+            throw outcome.Result.ToException();
+
+        _progress.Report(new(Status: reply));
+
+        string? userResponse = await _app.PromptUserRequest();
+
+        if (userResponse is null)
+            return StatesEnum.Cancel;
+
+        qa =
+            $"REQUEST:\n" +
+            $"{_userPrompt}\n" +
+            $"TREE:\n" +
+            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
+            $"LOG:\n" +
+            $"{_log}\n" +
+            $"QA:\n" +
+            $"{userResponse}\n" +
+            $"FILE:\n" +
+            $"{file}";
+
+        (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
+            state: StatesEnum.Resolve,
+            prompt: qa,
+            enableThinking: false);
+
+        outcome = await Guard<string?>.RunAsync(
+            () => _app.PromptModelRequest(
+                modelPrompt: modelPrompt,
+                temperature: 0f,
+                maxTokens: 256,
+                grammar: grammar,
+                token: _token,
+                progress: _progress),
+            rethrowAbort: true);
+
+        if (outcome.Value is not { } reply2)
+            throw outcome.Result.ToException();
+
+        var parsedCall = AgentTaskParser.ParseAsk(reply);
+
+        if (parsedCall is null || parsedCall.Type is CommandType.Cancel)
+            return StatesEnum.Cancel;
+
+        return StatesEnum.Decide;
+    }
 }

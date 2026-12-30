@@ -3,7 +3,22 @@ namespace LocalAgent.Core;
 
 public static class AgentTaskParser {
 
-    public static AgentTaskCall? Parse(string reply) {
+    public static AgentTaskCall? ParseAsk(string reply) {
+
+        reply = reply.Trim();
+
+        if (reply.Length == 0 || reply.Contains('\n'))
+            return null;
+
+        return reply switch {
+
+            "continue" => new(CommandType.Continue),
+
+            _ => new(CommandType.Cancel)
+        };
+    }
+
+    public static AgentTaskCall? ParseDecide(string reply) {
 
         reply = reply.Trim();
 
@@ -40,8 +55,8 @@ public static class AgentTaskParser {
                     => new(CommandType.Rename, renameId, 0, name),
 
             "mkdir" when seperated.Length is 3 &&
-                int.TryParse(seperated[1], out int parentId) &&
-                Unquote(seperated[2]) is { } newName
+                Unquote(seperated[1]) is { } newName &&
+                int.TryParse(seperated[2], out int parentId)
                     => new(CommandType.MakeDirectory, 0, parentId, newName),
 
             _ => null

@@ -1,0 +1,11 @@
+=== phase ===
+REQUEST: What the user wants.
+TREE: File and dir manifest, formatted as <ID>|<PATH>|<TYPE>.
+LOG: Previous tool calls and their results.
+FILE: Raw read file text converted from the last read tool call.
+
+<ID>: The identification number for a root, dir, or file.
+<PATH>: The full path from root to a dir or file.
+<TYPE>: Either root, dir or file.
+
+Write a short, plain-language answer to the user based on REQUEST, LOG, TREE and FILE (when present).
