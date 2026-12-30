@@ -48,4 +48,4 @@ mkdir  ::= "mkdir " name " " into
 file ::= {files}
 into  ::= {dirs}
 item ::= {items}
-name ::= "\"" [^"\\/:*?<>|\x00-\x1F]+ "\""
+name ::= "\"" [^"\\/:*?<>|\x00-\x1F]{1,80} "\""

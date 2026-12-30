@@ -7,17 +7,17 @@ public partial class App : Application {
     public AgentJob? Job { get; private set; }
 
     public Task<bool> LoadModelRequest(ModelEntry modelEntry)
-        => StartJob(token => Link.LoadModel(modelEntry, token));
+        => StartJob(token => _link.LoadModel(modelEntry, token));
 
     public Task<bool> TaskStartRequest(
         string userPrompt,
         IProgress<AgentUpdate> progress) {
 
-        if (Link.Loaded is null)
+        if (_link.Loaded is null)
             return Task.FromResult(false);
 
-        CurrentTask = new AgentTask(this, userPrompt, progress);
-        return StartJob(token => CurrentTask.StartTask(token));
+        _currentTask = new AgentTask(this, userPrompt, progress);
+        return StartJob(token => _currentTask.StartTask(token));
     }
 
     public async Task<string?> PromptModelRequest(
@@ -27,7 +27,7 @@ public partial class App : Application {
         string? grammar,
         CancellationToken token,
         IProgress<AgentUpdate> progress)
-        => await Link.GenerateAsync(modelPrompt, temperature, maxTokens, grammar, token, progress);
+        => await _link.GenerateAsync(modelPrompt, temperature, maxTokens, grammar, token, progress);
 
     public async Task<string> PromptUserRequest(CancellationToken token) {
 
@@ -51,22 +51,21 @@ public partial class App : Application {
     public void Cancel()
         => Job?.Cancel();
 
-    public ModelLink Link { get; } = new();
-    public ModelPrompts Prompts { get; } = new();
+    private readonly ModelLink _link;
 
-    private static readonly string _appRootPath = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
+    private AgentTask? _currentTask;
+    private TaskCompletionSource<string>? _userResponse;
+
+
+    private readonly string _appRootPath = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
 
     public readonly string ModelDir;
     public readonly string RestoreDir;
-
     public readonly string RestoreJson;
-
-    public AgentTask? CurrentTask { get; private set; }
 
     private bool _initialized;
     private bool _notifications;
     private bool _waitingForUser;
-    private TaskCompletionSource<string>? _userResponse;
 
     public bool Initialized {
 
@@ -90,6 +89,8 @@ public partial class App : Application {
 
 		InitializeComponent();
 
+        _link = new(this);
+
         var modelsDir = Directory.CreateDirectory(Path.Combine(_appRootPath, "Models"));
         var tempDir = Directory.CreateDirectory(Path.Combine(_appRootPath, "Temp"));
         var restoreDir = Directory.CreateDirectory(Path.Combine(tempDir.FullName, "Restore"));
@@ -98,19 +99,6 @@ public partial class App : Application {
         RestoreDir = restoreDir.FullName;
         RestoreJson = Path.Combine(tempDir.FullName, "restore_entries.json");
     }
-
-    public static MainActivity Activity {
-
-        get => Platform.CurrentActivity as MainActivity
-            ?? throw new InvalidOperationException("MainActivity is unavailable");
-    }
-
-    public static Uri[] PersistedUris
-        => [ .. Android.App.Application.Context
-               .ContentResolver!
-               .PersistedUriPermissions
-               .Where(p => p?.Uri is not null)
-               .Select(p => p.Uri!) ];
 
     protected override Window CreateWindow(IActivationState? activationState)
         => new(new AppShell());

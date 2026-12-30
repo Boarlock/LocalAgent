@@ -126,8 +126,8 @@ public partial class MainPage : ContentPage {
         if (IsWorking)
             return;
 
-        if (App.PersistedUris.Length == 0)
-            if (await App.Activity.RequestPermissionAsync() is false)
+        if (StorageAccess.PersistedUris.Length == 0)
+            if (await AndroidPlatform.Activity.RequestPermissionAsync() is false)
                 return;
 
         if (!TextValidator.IsValidPrompt(Prompt.Text)) {

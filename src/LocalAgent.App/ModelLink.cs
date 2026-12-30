@@ -7,14 +7,9 @@ using System.Runtime.InteropServices;
 
 namespace LocalAgent.App;
 
-public sealed class ModelLink : IDisposable {
+public sealed class ModelLink(App app) : IDisposable {
 
-    private readonly App _app;
-
-    public ModelLink() {
-
-        _app = (App)Application.Current!;
-    }
+    private readonly App _app = app;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] // Matches C calling convention
     [return: MarshalAs(UnmanagedType.I1)] // Return bool as a single byte

@@ -25,7 +25,10 @@ public static class AgentTaskParser {
         if (reply.Length == 0 || reply.Contains('\n'))
             return null;
 
-        string[] seperated = reply.Trim().Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        if (reply.StartsWith("mkdir ", StringComparison.Ordinal))
+            return ParseMkdir(reply);
+
+        string[] seperated = reply.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
 
         return seperated[0] switch {
 
@@ -54,11 +57,6 @@ public static class AgentTaskParser {
                 Unquote(seperated[2]) is { } name
                     => new(CommandType.Rename, renameId, 0, name),
 
-            "mkdir" when seperated.Length is 3 &&
-                Unquote(seperated[1]) is { } newName &&
-                int.TryParse(seperated[2], out int parentId)
-                    => new(CommandType.MakeDirectory, 0, parentId, newName),
-
             _ => null
         };
     }
@@ -72,5 +70,16 @@ public static class AgentTaskParser {
                 name[^1] == '"')
                     ? name[1..^1]
                     : null;
+    }
+
+    private static AgentTaskCall? ParseMkdir(string reply) {
+
+        int quote = reply.LastIndexOf('"');
+
+        return quote >= 6 &&
+            Unquote(reply[6.. (quote + 1)]) is { } name &&
+            int.TryParse(reply[(quote + 1)..], out int parentId)
+                ? new(CommandType.MakeDirectory, 0, parentId, name)
+                : null;
     }
 }

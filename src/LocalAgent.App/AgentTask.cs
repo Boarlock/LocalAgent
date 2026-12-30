@@ -20,6 +20,7 @@ public sealed class AgentTask {
     private string _log = "";
     private string _qa = "";
     private OperationOutcome<string?> _readFile;
+    private bool _retry;
 
     public AgentTask(
         App app,
@@ -142,8 +143,10 @@ public sealed class AgentTask {
 
         // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
         string file = (_readFile.Value ?? "").Replace("<|", "< |");
-
         string turn = BuildTurn();
+        float temperature = _retry
+            ? 0.3f + Random.Shared.NextSingle() * 0.4f   // 0.3 to 0.7
+            : 0f;
 
         _progress.Report(new(Status: "Thinking..."));
 
@@ -160,8 +163,8 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0f,
-                maxTokens: 256,
+                temperature: temperature,
+                maxTokens: 128,
                 grammar: grammar,
                 token: _token,
                 progress: _progress),
@@ -174,9 +177,11 @@ public sealed class AgentTask {
 
         if (parsedCall is null) {
 
-            // Add logic for failures
+            _retry = true;
             return StatesEnum.Decide;
         }
+
+        _retry = false;
 
         if (parsedCall.Type is CommandType.Done) return StatesEnum.Done;
         if (parsedCall.Type is CommandType.Ask) return StatesEnum.Ask;
@@ -223,14 +228,14 @@ public sealed class AgentTask {
 
         if (toolResult is not OperationResult.Ok) {
 
-            // Temp
-            return StatesEnum.Fail;
+            // No Retry here yet, Log will reflect failures
         }
 
         _lastCall = null;
         return StatesEnum.Decide;
     }
 
+    // No retry for answer as it's terminal
     private async Task<StatesEnum> Answer() {
 
         string final = BuildTurn();
@@ -274,8 +279,8 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0f,
-                maxTokens: 512,
+                temperature: 0.5f,
+                maxTokens: 96,
                 grammar: null,
                 _token,
                 _progress),
@@ -300,8 +305,8 @@ public sealed class AgentTask {
         outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0f,
-                maxTokens: 256,
+                temperature: 0.5f,
+                maxTokens: 8,
                 grammar: grammar,
                 token: _token,
                 progress: _progress),

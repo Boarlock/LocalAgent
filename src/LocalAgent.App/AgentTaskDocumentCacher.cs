@@ -28,7 +28,7 @@ public static class AgentTaskDocumentCacher {
 
         Dictionary<string, int> rootNamesSeen = [];
 
-        foreach (Uri treeUri in App.PersistedUris) {
+        foreach (Uri treeUri in StorageAccess.PersistedUris) {
 
             int rootId = documents.NextId();
             documents.TreeUrisByRootId[rootId] = treeUri;
