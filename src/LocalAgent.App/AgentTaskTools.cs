@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Provider;
 using MarkItDown.CSharp;
 using System.Text.Json;
+using static AndroidX.Concurrent.Futures.CallbackToFutureAdapter;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -249,49 +250,34 @@ public static class AgentTaskTools {
         if (check.Value is not { } doc)
             return check.Result;
 
-        ContentResolver resolver = Application.Context.ContentResolver!
-            ?? throw new InvalidOperationException("ContentResolver unavailable.");
+        bool isDirectory = doc.Type is AgentDocumentIndex.DirectoryType;
+        string backupPath;
+        OperationResult result = OperationResult.Ok;
 
-        var backup = await Guard<string?>.RunAsync(async() => {
+        if (isDirectory) {
 
-            string backupPath = Path.Combine(_app.RestoreDir, $"{Guid.NewGuid():N}.bak");
+            backupPath = Path.Combine(_app.RestoreDir, doc.Path, $"{Guid.NewGuid():N}");
+            Directory.CreateDirectory(backupPath);
+            result = await BackupChildren(documents, doc, backupPath);
+        }
+        else {
 
-            try {
+            backupPath = Path.Combine(_app.RestoreDir, doc.Path, $"{Guid.NewGuid():N}.bak");
+            result = await BackupFile(doc, backupPath);
+        }
 
-                using Stream source = resolver.OpenInputStream(doc.Document!)
-                    ?? throw new System.IO.IOException("Source stream is null");
+        if (result is not OperationResult.Ok) {
 
-                await using var destination = new FileStream(
-                    backupPath,
-                    FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None,
-                    81920,
-                    FileOptions.Asynchronous);
-
-                await source.CopyToAsync(destination);
-
-                // Make sure the copy is on disk before the original is deleted.
-                destination.Flush(flushToDisk: true);
-            }
-            catch {
-
-                TryDeleteLocal(backupPath);
-                throw;
-            }
-
-            return backupPath;
-        });
-
-        if (backup.Value is not { } backupPath)
-            return backup.Result;
+            TryDeleteLocal(backupPath);
+            return result;
+        }
 
         return await Guard.RunAsync(async () => {
 
             var result = await SaveRestoreWrapper(
                 documents,
                 new(RestoreType.Delete, doc.Path, backupPath),
-                () => DocumentsContract.DeleteDocument(resolver, doc.Document!),
+                () => DocumentsContract.DeleteDocument(Application.Context.ContentResolver!, doc.Document!),
                 token,
                 () => TryDeleteLocal(backupPath));
 
@@ -301,6 +287,30 @@ public static class AgentTaskTools {
             return result;
         });
     }
+
+    private static async Task<OperationResult> BackupFile(
+        AgentDocument doc,
+        string backupPath)
+        => await Guard.RunAsync(async () => {
+
+            using Stream source = Application.Context.ContentResolver!.OpenInputStream(doc.Document!)
+                    ?? throw new System.IO.IOException("Source stream is null");
+
+            await using var destination = new FileStream(
+                    backupPath,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    81920,
+                    FileOptions.Asynchronous);
+
+            await source.CopyToAsync(destination);
+
+            // Make sure the copy is on disk before the original is deleted.
+            destination.Flush(flushToDisk: true);
+
+            return OperationResult.Ok;
+        });
 
     public static async Task<OperationResult> CreateDirectory(
         AgentDocumentIndex<Uri> documents,
@@ -356,6 +366,47 @@ public static class AgentTaskTools {
 
             return result;
         });
+    }
+
+    private static async Task<OperationResult> BackupChildren(
+        AgentDocumentIndex<Uri> documents,
+        AgentDocument parent,
+        string parentBackupPath) {
+
+        if (!documents.ChildrenByParentId.TryGetValue(parent.Id, out var childIds) ||
+            childIds.Count == 0)
+            return OperationResult.Ok;
+
+        foreach (int childId in childIds) {
+
+            var check = CheckDocument(documents, childId);
+
+            if (check.Value is not { } doc)
+                return check.Result;
+
+            bool isDirectory = doc.Type is AgentDocumentIndex.DirectoryType;
+            string backupPath;
+            OperationResult result;
+
+            if (isDirectory) {
+
+                backupPath = Path.Combine(parentBackupPath, $"{Guid.NewGuid():N}");
+                Directory.CreateDirectory(backupPath);
+                result = await BackupChildren(documents, doc, backupPath);
+            }
+            else {
+
+                backupPath = Path.Combine(parentBackupPath, $"{Guid.NewGuid():N}.bak");
+                result = await BackupFile(doc, backupPath);
+            }
+
+            if (result is not OperationResult.Ok)
+                TryDeleteLocal(backupPath);
+
+            return result;
+        }
+
+        return OperationResult.Ok;
     }
 
     private static OperationOutcome<AgentDocument?> CheckDocument(
