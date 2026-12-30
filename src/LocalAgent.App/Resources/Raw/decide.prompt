@@ -28,7 +28,7 @@ Choose one outcome, move down the list in order, to the first condition that app
 
 1. If LOG confirms REQUEST is complete, output done.
 2. If you cannot determine what REQUEST means or need clarification, output ask.
-3. If REQUEST only requires information from TREE and LOG, output answer.
+3. If REQUEST only requires information from TREE, LOG and READ, output answer.
 4. If a requested change requires a folder that doesn't exist, output mkdir tool call.
 5. If REQUEST needs file contents that READ doesn't have, output read tool call.
 6. If a requested change requires renaming, output rename tool call.

@@ -110,14 +110,7 @@ public partial class MainPage : ContentPage {
 
     public async void OnSubmitData(object? sender, EventArgs e) {
 
-        if (!_app.WaitingForUser) {
-
-            if (IsWorking)
-                return;
-
-            if (App.PersistedUris.Length == 0)
-                if (await App.Activity.RequestPermissionAsync() is false)
-                    return;
+        if (_app.WaitingForUser) {
 
             if (!TextValidator.IsValidPrompt(Prompt.Text)) {
 
@@ -125,38 +118,17 @@ public partial class MainPage : ContentPage {
                 return;
             }
 
-            IsWorking = true;
-
-            try {
-
-                Output = "";
-
-                var progress = new Progress<AgentUpdate>(update => {
-
-                    if (update.Status is not null)
-                        Status = update.Status;
-
-                    if (update.Output is not null)
-                        Output = update.Output;
-                });
-
-                bool started = await _app.TaskStartRequest(Prompt.Text, progress);
-                Status = started ? "Finished task" : "Task not started";
-            }
-            catch (System.OperationCanceledException) {
-
-                Status = "Task cancelled";
-                return;
-            }
-            catch (System.Exception ex) {
-
-                Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
-            }
-            finally {
-
-                IsWorking = false;
-            }
+            _app.SubmitUserResponse(Prompt.Text);
+            Prompt.Text = "";
+            return;
         }
+
+        if (IsWorking)
+            return;
+
+        if (App.PersistedUris.Length == 0)
+            if (await App.Activity.RequestPermissionAsync() is false)
+                return;
 
         if (!TextValidator.IsValidPrompt(Prompt.Text)) {
 
@@ -164,7 +136,40 @@ public partial class MainPage : ContentPage {
             return;
         }
 
-        _app.SubmitUserResponse(Prompt.Text);
+        IsWorking = true;
+
+        try {
+
+            string prompt = Prompt.Text;
+
+            Output = "";
+            Prompt.Text = "";
+
+            var progress = new Progress<AgentUpdate>(update => {
+
+                if (update.Status is not null)
+                    Status = update.Status;
+
+                if (update.Output is not null)
+                    Output = update.Output;
+            });
+
+            bool started = await _app.TaskStartRequest(prompt, progress);
+            Status = started ? "Finished task" : "Task not started";
+        }
+        catch (System.OperationCanceledException) {
+
+            Status = "Task cancelled";
+            return;
+        }
+        catch (System.Exception ex) {
+
+            Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
+        }
+        finally {
+
+            IsWorking = false;
+        }
     }
 
     private bool SetProperty<T>(

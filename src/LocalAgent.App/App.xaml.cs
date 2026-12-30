@@ -29,17 +29,20 @@ public partial class App : Application {
         IProgress<AgentUpdate> progress)
         => await Link.GenerateAsync(modelPrompt, temperature, maxTokens, grammar, token, progress);
 
-    public async Task<string> PromptUserRequest() {
+    public async Task<string> PromptUserRequest(CancellationToken token) {
 
-        WaitingForUser = true;
         _userResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WaitingForUser = true;
 
-        var reply = await _userResponse.Task;
+        try {
 
-        WaitingForUser = false;
-        _userResponse = null;
+            return await _userResponse.Task.WaitAsync(token);
+        }
+        finally {
 
-        return reply;
+            WaitingForUser = false;
+            _userResponse = null;
+        }
     }
 
     public void SubmitUserResponse(string response)

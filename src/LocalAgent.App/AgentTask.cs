@@ -233,9 +233,6 @@ public sealed class AgentTask {
 
     private async Task<StatesEnum> Answer() {
 
-        // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
-        string file = (_readFile.Value ?? "").Replace("<|", "< |");
-
         string final = BuildTurn();
 
         var (modelPrompt, _) = ModelPrompts.GenerateModelMessage(
@@ -265,9 +262,6 @@ public sealed class AgentTask {
 
     private async Task<StatesEnum> Ask() {
 
-        // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
-        string file = (_readFile.Value ?? "").Replace("<|", "< |");
-
         string qa = BuildTurn();
 
         var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
@@ -292,7 +286,7 @@ public sealed class AgentTask {
 
         _progress.Report(new(Status: reply));
 
-        string userResponse = await _app.PromptUserRequest();
+        string userResponse = await _app.PromptUserRequest(_token);
 
         _qa += $"Q: {reply.Trim()}\nA: {userResponse.Replace("<|", "< |")}\n";
 
