@@ -1,8 +1,6 @@
-using Android.Content;
 using Android.Provider;
 using MarkItDown.CSharp;
 using System.Text.Json;
-using static AndroidX.Concurrent.Futures.CallbackToFutureAdapter;
 using Application = Android.App.Application;
 
 namespace LocalAgent.App;
@@ -240,7 +238,7 @@ public static class AgentTaskTools {
             return result;
         });
 
-    public static async Task<OperationResult> DeleteFile(
+    public static async Task<OperationResult> DeleteDocument(
         AgentDocumentIndex<Uri> documents,
         int handleId,
         CancellationToken token) {
@@ -250,22 +248,21 @@ public static class AgentTaskTools {
         if (check.Value is not { } doc)
             return check.Result;
 
+        if (documents.RootIds.Contains(doc.Id))
+            return OperationResult.CannotModifyRoot;
+
         bool isDirectory = doc.Type is AgentDocumentIndex.DirectoryType;
-        string backupPath;
-        OperationResult result = OperationResult.Ok;
+        string backupPath = Path.Combine(_app.RestoreDir, $"{Guid.NewGuid():N}");
+        OperationResult result;
 
         if (isDirectory) {
 
-            backupPath = Path.Combine(_app.RestoreDir, doc.Path, $"{Guid.NewGuid():N}");
             Directory.CreateDirectory(backupPath);
-            result = await BackupChildren(documents, doc, backupPath);
+            result = await BackupChildren(documents, doc, backupPath, token);
         }
-        else {
-
-            backupPath = Path.Combine(_app.RestoreDir, doc.Path, $"{Guid.NewGuid():N}.bak");
+        else
             result = await BackupFile(doc, backupPath);
-        }
-
+        
         if (result is not OperationResult.Ok) {
 
             TryDeleteLocal(backupPath);
@@ -286,6 +283,43 @@ public static class AgentTaskTools {
 
             return result;
         });
+    }
+
+    private static async Task<OperationResult> BackupChildren(
+        AgentDocumentIndex<Uri> documents,
+        AgentDocument parent,
+        string parentBackupPath,
+        CancellationToken token) {
+
+        if (!documents.ChildrenByParentId.TryGetValue(parent.Id, out var childIds) ||
+            childIds.Count == 0)
+            return OperationResult.Ok;
+
+        foreach (int childId in childIds) {
+
+            token.ThrowIfCancellationRequested();
+
+            var check = CheckDocument(documents, childId);
+
+            if (check.Value is not { } child)
+                return check.Result;
+
+            string backupPath = Path.Combine(parentBackupPath, Path.GetFileName(child.Path.TrimEnd('/')));
+            OperationResult result;
+
+            if (child.Type is AgentDocumentIndex.DirectoryType) {
+
+                Directory.CreateDirectory(backupPath);
+                result = await BackupChildren(documents, child, backupPath, token);
+            }
+            else
+                result = await BackupFile(child, backupPath);
+            
+            if (result is not OperationResult.Ok)
+                return result;
+        }
+
+        return OperationResult.Ok;
     }
 
     private static async Task<OperationResult> BackupFile(
@@ -366,47 +400,6 @@ public static class AgentTaskTools {
 
             return result;
         });
-    }
-
-    private static async Task<OperationResult> BackupChildren(
-        AgentDocumentIndex<Uri> documents,
-        AgentDocument parent,
-        string parentBackupPath) {
-
-        if (!documents.ChildrenByParentId.TryGetValue(parent.Id, out var childIds) ||
-            childIds.Count == 0)
-            return OperationResult.Ok;
-
-        foreach (int childId in childIds) {
-
-            var check = CheckDocument(documents, childId);
-
-            if (check.Value is not { } doc)
-                return check.Result;
-
-            bool isDirectory = doc.Type is AgentDocumentIndex.DirectoryType;
-            string backupPath;
-            OperationResult result;
-
-            if (isDirectory) {
-
-                backupPath = Path.Combine(parentBackupPath, $"{Guid.NewGuid():N}");
-                Directory.CreateDirectory(backupPath);
-                result = await BackupChildren(documents, doc, backupPath);
-            }
-            else {
-
-                backupPath = Path.Combine(parentBackupPath, $"{Guid.NewGuid():N}.bak");
-                result = await BackupFile(doc, backupPath);
-            }
-
-            if (result is not OperationResult.Ok)
-                TryDeleteLocal(backupPath);
-
-            return result;
-        }
-
-        return OperationResult.Ok;
     }
 
     private static OperationOutcome<AgentDocument?> CheckDocument(
@@ -559,7 +552,10 @@ public static class AgentTaskTools {
 
         try {
 
-            File.Delete(path);
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+            else
+                File.Delete(path);
         }
         catch (System.Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) {
 

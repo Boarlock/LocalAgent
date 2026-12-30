@@ -54,6 +54,15 @@ public sealed class AgentDocumentIndex<TUri>
 
     public void Remove(AgentDocument<TUri> doc) {
 
+        if (ChildrenByParentId.TryGetValue(doc.Id, out var ids)) {
+
+            foreach (int id in ids.ToList())
+                if (DocumentById.TryGetValue(id, out var child))
+                    Remove(child);
+
+            ChildrenByParentId.Remove(doc.Id);
+        }
+
         IdByPath.Remove(doc.Path);
         DocumentById.Remove(doc.Id);
 

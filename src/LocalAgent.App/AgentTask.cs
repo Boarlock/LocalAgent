@@ -110,7 +110,7 @@ public sealed class AgentTask {
 
                 return outcome.Result;
             case CommandType.Delete:
-                result = await AgentTaskTools.DeleteFile(_documents, call.Id, _token);
+                result = await AgentTaskTools.DeleteDocument(_documents, call.Id, _token);
                 break;
             case CommandType.Move:
                 result = await AgentTaskTools.MoveDocument(_documents, call.Id, call.DirId, _token);
