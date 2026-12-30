@@ -1,14 +1,15 @@
 === phase ===
 REQUEST: What the user wants.
-TREE: File and dir manifest, formatted as <ID>|<PATH>|<TYPE>.
+TREE: ROOT, DIR and FILE manifest, formatted as <ID>|<PATH>|<TYPE>.
 LOG: Previous tool calls and their results.
-FILE: Raw read file text converted from the last read tool call.
+QA: The clarification question asked and the user's answer.
+READ: Raw read file text converted from the last read tool call.
 
-<ID>: The identification number for a root, dir, or file.
-<PATH>: The full path from root to a dir or file.
-<TYPE>: Either root, dir or file.
+<ID>: The identification number for a ROOT, DIR, or FILE.
+<PATH>: The full path from ROOT to a DIR or FILE.
+<TYPE>: Either ROOT, DIR or FILE.
 
-Determine the next step needed to fulfill REQUEST. Consider REQUEST, TREE, LOG and FILE (when present) as a whole. Use TREE to identify documents and their relationships. Use LOG to determine what has already happened.
+Determine the next step needed to fulfill REQUEST. Consider REQUEST, TREE, LOG, QA (when present) and READ (when present) as a whole. Use TREE to identify documents and their relationships. Use LOG to determine what has already happened.
 
 Tool calls, you have no other tool calls:
 
@@ -18,12 +19,10 @@ rename <ITEM_ID> "<NEW_NAME>"
 mov <ITEM_ID> <INTO_ID>
 del <ITEM_ID>
 
-<NEW_NAME>: The new name for renamed file or created dir.
-<INTO_ID>: The root or dir id containing the moved item or created dir.
-<FILE_ID>: The file id being read.
-<ITEM_ID>: The file or dir id being moved, deleted or renamed.
-
-You cannot rename, mov or del roots.
+<NEW_NAME>: The new name for renamed FILE or created DIR.
+<INTO_ID>: The ROOT or DIR id containing the moved ITEM or created DIR.
+<FILE_ID>: The FILE id being read.
+<ITEM_ID>: The FILE or DIR id being moved, deleted or renamed.
 
 Choose one outcome, move down the list in order, to the first condition that applies:
 
@@ -31,7 +30,7 @@ Choose one outcome, move down the list in order, to the first condition that app
 2. If you cannot determine what REQUEST means or need clarification, output ask.
 3. If REQUEST only requires information from TREE and LOG, output answer.
 4. If a requested change requires a folder that doesn't exist, output mkdir tool call.
-5. If REQUEST needs file contents that LOG doesn't have, output read tool call.
+5. If REQUEST needs file contents that READ doesn't have, output read tool call.
 6. If a requested change requires renaming, output rename tool call.
 7. If a requested change requires moving, output mov tool call.
 8. If a requested change requires deletion, output del tool call.

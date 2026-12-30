@@ -8,7 +8,8 @@ public partial class MainPage : ContentPage {
     private readonly App _app;
 
     public bool PromptingAvailable
-        => IsNotWorking && LoadedSuccessfully && _app.Initialized;
+        => IsNotWorking && LoadedSuccessfully && _app.Initialized ||
+        LoadedSuccessfully && _app.Initialized && _app.WaitingForUser;
     public bool IsNotWorking
         => !IsWorking;
 
@@ -107,14 +108,55 @@ public partial class MainPage : ContentPage {
         }
     }
 
-    public async void OnTaskStart(object? sender, EventArgs e) {
+    public async void OnSubmitData(object? sender, EventArgs e) {
 
-        if (IsWorking)
-            return;
+        if (!_app.WaitingForUser) {
 
-        if (App.PersistedUris.Length == 0)
-            if (await App.Activity.RequestPermissionAsync() is false)
+            if (IsWorking)
                 return;
+
+            if (App.PersistedUris.Length == 0)
+                if (await App.Activity.RequestPermissionAsync() is false)
+                    return;
+
+            if (!TextValidator.IsValidPrompt(Prompt.Text)) {
+
+                Status = "Prompt is empty, too long, or has reserved tokens.";
+                return;
+            }
+
+            IsWorking = true;
+
+            try {
+
+                Output = "";
+
+                var progress = new Progress<AgentUpdate>(update => {
+
+                    if (update.Status is not null)
+                        Status = update.Status;
+
+                    if (update.Output is not null)
+                        Output = update.Output;
+                });
+
+                bool started = await _app.TaskStartRequest(Prompt.Text, progress);
+                Status = started ? "Finished task" : "Task not started";
+            }
+            catch (System.OperationCanceledException) {
+
+                Status = "Task cancelled";
+                return;
+            }
+            catch (System.Exception ex) {
+
+                Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
+            }
+            finally {
+
+                IsWorking = false;
+            }
+        }
 
         if (!TextValidator.IsValidPrompt(Prompt.Text)) {
 
@@ -122,37 +164,7 @@ public partial class MainPage : ContentPage {
             return;
         }
 
-        IsWorking = true;
-
-        try {
-
-            Output = "";
-
-            var progress = new Progress<AgentUpdate>(update => {
-
-                if (update.Status is not null)
-                    Status = update.Status;
-
-                if (update.Output is not null)
-                    Output = update.Output;
-            });
-
-            bool started = await _app.TaskStartRequest(Prompt.Text, progress);
-            Status = started ? "Finished task" : "Task not started";
-        }
-        catch (System.OperationCanceledException) {
-
-            Status = "Task cancelled";
-            return;
-        }
-        catch (System.Exception ex) {
-
-            Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
-        }
-        finally {
-
-            IsWorking = false;
-        }
+        _app.SubmitUserResponse(Prompt.Text);
     }
 
     private bool SetProperty<T>(
@@ -171,6 +183,9 @@ public partial class MainPage : ContentPage {
     private void OnAppPropertyChanged(object? sender, PropertyChangedEventArgs e) {
 
         if (e.PropertyName == nameof(_app.Initialized))
+            OnPropertyChanged(nameof(PromptingAvailable));
+
+        if (e.PropertyName == nameof(_app.WaitingForUser))
             OnPropertyChanged(nameof(PromptingAvailable));
     }
 

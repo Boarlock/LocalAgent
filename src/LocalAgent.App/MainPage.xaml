@@ -43,9 +43,9 @@
                 FontFamily="RobotoRegular" />
 
             <Button
-                Text="Start Task"
+                Text="Submit"
                 FontFamily="RobotoRegular"
-                Clicked="OnTaskStart"
+                Clicked="OnSubmitData"
                 IsEnabled="{Binding PromptingAvailable}" />
 
             <Button

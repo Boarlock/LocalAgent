@@ -29,6 +29,22 @@ public partial class App : Application {
         IProgress<AgentUpdate> progress)
         => await Link.GenerateAsync(modelPrompt, temperature, maxTokens, grammar, token, progress);
 
+    public async Task<string> PromptUserRequest() {
+
+        WaitingForUser = true;
+        _userResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var reply = await _userResponse.Task;
+
+        WaitingForUser = false;
+        _userResponse = null;
+
+        return reply;
+    }
+
+    public void SubmitUserResponse(string response)
+        => _userResponse?.TrySetResult(response);
+
     public void Cancel()
         => Job?.Cancel();
 
@@ -46,6 +62,8 @@ public partial class App : Application {
 
     private bool _initialized;
     private bool _notifications;
+    private bool _waitingForUser;
+    private TaskCompletionSource<string>? _userResponse;
 
     public bool Initialized {
 
@@ -57,6 +75,12 @@ public partial class App : Application {
 
         get => _notifications;
         private set => SetProperty(ref _notifications, value);
+    }
+
+    public bool WaitingForUser {
+
+        get => _waitingForUser;
+        private set => SetProperty(ref _waitingForUser, value);
     }
 
     public App() {

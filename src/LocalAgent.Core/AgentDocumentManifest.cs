@@ -34,13 +34,13 @@ public static class AgentDocumentManifest<TUri>
         string type;
 
         if (notOk)
-            type = $"Error: {parent.Result}";
+            type = $"ERROR: {parent.Result}";
         else {
 
             if (isRoot)
-                type = "root";
+                type = "ROOT";
             else
-                type = (parent.Type is AgentDocumentIndex<TUri>.DirectoryType) ? "dir" : "file";
+                type = (parent.Type is AgentDocumentIndex<TUri>.DirectoryType) ? "DIR" : "FILE";
         }
 
         sb.AppendLine($"{parent.Id}|{parent.Path}|{type}");

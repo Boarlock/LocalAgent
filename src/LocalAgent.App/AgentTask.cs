@@ -18,6 +18,7 @@ public sealed class AgentTask {
 
     private AgentTaskCall? _lastCall;
     private string _log = "";
+    private string _qa = "";
     private OperationOutcome<string?> _readFile;
 
     public AgentTask(
@@ -142,15 +143,7 @@ public sealed class AgentTask {
         // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
         string file = (_readFile.Value ?? "").Replace("<|", "< |");
 
-        string turn =
-            $"REQUEST:\n" +
-            $"{_userPrompt}\n" +
-            $"TREE:\n" +
-            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
-            $"LOG:\n" +
-            $"{_log}\n" +
-            $"FILE:\n" +
-            $"{file}";
+        string turn = BuildTurn();
 
         _progress.Report(new(Status: "Thinking..."));
 
@@ -185,11 +178,9 @@ public sealed class AgentTask {
             return StatesEnum.Decide;
         }
 
-        if (parsedCall.Type is
-            CommandType.Done or
-            CommandType.Ask or
-            CommandType.Answer)
-            return (StatesEnum)parsedCall.Type;
+        if (parsedCall.Type is CommandType.Done) return StatesEnum.Done;
+        if (parsedCall.Type is CommandType.Ask) return StatesEnum.Ask;
+        if (parsedCall.Type is CommandType.Answer) return StatesEnum.Answer;
 
         _lastCall = parsedCall;
         return StatesEnum.Execute;
@@ -215,24 +206,25 @@ public sealed class AgentTask {
 
         var context = new List<string> {
 
-            $"Call: {_lastCall.Type}",
-            $"Result: {toolResult}"
+            $"CALL: {_lastCall.Type}",
+            $"RESULT: {toolResult}"
         };
 
         if (target is not null)
-            context.Add($"Target: {target}");
+            context.Add($"TARGET: {target}");
 
         if (_lastCall.Text is not null)
-            context.Add($"Name: {_lastCall.Text}");
+            context.Add($"NAME: {_lastCall.Text}");
 
         if (into is not null)
-            context.Add($"Into: {into}");
+            context.Add($"INTO: {into}");
 
         _log += string.Join("|", context) + "\n";
 
         if (toolResult is not OperationResult.Ok) {
 
-            // Add logic for failures
+            // Temp
+            return StatesEnum.Fail;
         }
 
         _lastCall = null;
@@ -244,15 +236,7 @@ public sealed class AgentTask {
         // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
         string file = (_readFile.Value ?? "").Replace("<|", "< |");
 
-        string final =
-            $"REQUEST:\n" +
-            $"{_userPrompt}\n" +
-            $"TREE:\n" +
-            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
-            $"LOG:\n" +
-            $"{_log}\n" +
-            $"FILE:\n" +
-            $"{file}";
+        string final = BuildTurn();
 
         var (modelPrompt, _) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Answer,
@@ -284,15 +268,7 @@ public sealed class AgentTask {
         // keep file text from closing the chat turn, no limit right now until we calculate context limits later across models and calculate fixed costs
         string file = (_readFile.Value ?? "").Replace("<|", "< |");
 
-        string qa =
-            $"REQUEST:\n" +
-            $"{_userPrompt}\n" +
-            $"TREE:\n" +
-            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
-            $"LOG:\n" +
-            $"{_log}\n" +
-            $"FILE:\n" +
-            $"{file}";
+        string qa = BuildTurn();
 
         var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Ask,
@@ -316,22 +292,11 @@ public sealed class AgentTask {
 
         _progress.Report(new(Status: reply));
 
-        string? userResponse = await _app.PromptUserRequest();
+        string userResponse = await _app.PromptUserRequest();
 
-        if (userResponse is null)
-            return StatesEnum.Cancel;
+        _qa += $"Q: {reply.Trim()}\nA: {userResponse.Replace("<|", "< |")}\n";
 
-        qa =
-            $"REQUEST:\n" +
-            $"{_userPrompt}\n" +
-            $"TREE:\n" +
-            $"{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
-            $"LOG:\n" +
-            $"{_log}\n" +
-            $"QA:\n" +
-            $"{userResponse}\n" +
-            $"FILE:\n" +
-            $"{file}";
+        qa = BuildTurn();
 
         (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Resolve,
@@ -351,11 +316,18 @@ public sealed class AgentTask {
         if (outcome.Value is not { } reply2)
             throw outcome.Result.ToException();
 
-        var parsedCall = AgentTaskParser.ParseAsk(reply);
+        var parsedCall = AgentTaskParser.ParseAsk(reply2);
 
         if (parsedCall is null || parsedCall.Type is CommandType.Cancel)
             return StatesEnum.Cancel;
 
         return StatesEnum.Decide;
     }
+
+    private string BuildTurn()
+        => $"REQUEST:\n{_userPrompt}\n" +
+        $"TREE:\n{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
+        $"LOG:\n{_log}\n" +
+        $"QA:\n{_qa}\n" +
+        $"READ:\n{(_readFile.Value ?? "").Replace("<|", "< |")}";
 }
