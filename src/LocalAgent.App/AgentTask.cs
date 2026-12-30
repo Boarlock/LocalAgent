@@ -14,8 +14,6 @@ public sealed class AgentTask {
     private readonly Machine _machine = new();
     public StatesEnum Phase => (StatesEnum)_machine.CurrentState!.Key.Value;
     private bool _cacheIncomplete;
-    private int _parseFailures;
-    private int _toolFailures;
     private CancellationToken _token;
 
     private AgentTaskCall? _lastCall;
@@ -62,10 +60,6 @@ public sealed class AgentTask {
 
                 token.ThrowIfCancellationRequested();
 
-                // 3 errors consecutively is a failure
-                if (_parseFailures + _toolFailures > 2)
-                    _machine.TransitionState(_machine.GetState(StatesEnum.Failed));
-
                 StatesEnum next = Phase switch {
 
                     StatesEnum.Deciding => await Decide(),
@@ -100,43 +94,38 @@ public sealed class AgentTask {
 
     private async Task<OperationResult> PerformToolCall(AgentTaskCall call) {
 
+        OperationResult result;
+
         switch (call.Type) {
 
             case CommandType.Read:
                 var outcome = await AgentTaskTools.ReadFile(_documents, call.Id, _token);
-
-                // Partial means backup couldn't be stored 
-                if (outcome.Result is OperationResult.Ok or OperationResult.PartialSuccess) {
-
-                    _readFile = outcome;
-                    return OperationResult.Ok;
-                }
-
                 return outcome.Result;
             case CommandType.Delete:
-                return await AgentTaskTools.DeleteFile(_documents, call.Id, _token);
+                result = await AgentTaskTools.DeleteFile(_documents, call.Id, _token);
+                break;
             case CommandType.Move:
-                return await AgentTaskTools.MoveFile(_documents, call.Id, call.DirId, _token);
+                result = await AgentTaskTools.MoveDocument(_documents, call.Id, call.DirId, _token);
+                break;
             case CommandType.Rename:
-                var result = await AgentTaskTools.RenameDocument(_documents, call.Id, call.Text!, _token);
-
-                if (result is OperationResult.PartialSuccess) {
-
-                    CacheDocuments(clearRestoredEntries: false);
-
-                    if (_cacheIncomplete)
-                        throw new AgentTaskException(OperationResult.GeneralFailure);
-
-                    return OperationResult.Ok;
-                }
-
-                return result;
+                result = await AgentTaskTools.RenameDocument(_documents, call.Id, call.Text!, _token);
+                break;
             case CommandType.MakeDirectory:
-                return await AgentTaskTools.CreateDirectory(_documents, call.DirId, call.Text!, _token);
-
+                result = await AgentTaskTools.CreateDirectory(_documents, call.DirId, call.Text!, _token);
+                break;
             default:
                 throw new InvalidOperationException($"Unexpected command type: {call.Type}");
         };
+
+        if (result is OperationResult.PartialSuccess) {
+
+            CacheDocuments(clearRestoredEntries: false);
+
+            if (_cacheIncomplete)
+                throw new AgentTaskException(OperationResult.GeneralFailure);
+        }
+
+        return OperationResult.Ok;
     }
 
     private async Task<StatesEnum> Decide() {
@@ -183,13 +172,10 @@ public sealed class AgentTask {
 
         if (parsedCall is null) {
 
-            _parseFailures++;
+            // Add logic for failures
             _log += $"Call: {CommandType.Unknown}|Result: {OperationResult.ParsingFailure}|Reply: {reply}\n";
             return StatesEnum.Deciding;
         }
-
-        _parseFailures = 0;
-        _toolFailures = 0;
 
         if (parsedCall.Type is
             CommandType.Done or
@@ -236,12 +222,9 @@ public sealed class AgentTask {
 
         _log += string.Join("|", context) + "\n";
 
-        if (toolResult is not OperationResult.Ok)
-            _toolFailures++;
-        else {
+        if (toolResult is not OperationResult.Ok) {
 
-            _parseFailures = 0;
-            _toolFailures = 0;
+            // Add logic for failures
         }
 
         _lastCall = null;

@@ -72,6 +72,18 @@ public sealed class AgentDocumentIndex<TUri>
         IdByPath[doc.Path] = doc.Id;
     }
 
+    public void Reparent(int id, int parentId) {
+
+        foreach (var siblings in ChildrenByParentId.Values)
+            if (siblings.Remove(id))
+                break;
+
+        if (!ChildrenByParentId.TryGetValue(parentId, out var children))
+            ChildrenByParentId[parentId] = children = [];
+
+        children.Add(id);
+    }
+
     public bool PathExist(string path) {
 
         string bare = path.TrimEnd('/');
