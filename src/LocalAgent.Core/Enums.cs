@@ -48,9 +48,7 @@ public enum StatesEnum {
     Resolve,
     Decide,
     Execute,
-    Done,
-    Cancel,
-    Fail
+    Done
 }
 
 public enum OperationResult {
@@ -82,7 +80,7 @@ public enum OperationResult {
     NotSupportedByProvider,
     ProviderUnavailable,
 
-    UserDeclined,
+    ClarificationNotProvided,
     Cancelled,
     TimedOut,
     PartialSuccess,

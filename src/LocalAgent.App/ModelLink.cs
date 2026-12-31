@@ -185,7 +185,7 @@ public sealed class ModelLink(App app) {
         AbortCallback abort = _
             => token.IsCancellationRequested;
 
-        try {
+        var result = await Guard<string>.RunAsync(async () => {
 
             var executor = _executor
                 ?? throw new InvalidOperationException("Model is not loaded");
@@ -223,17 +223,17 @@ public sealed class ModelLink(App app) {
             token.ThrowIfCancellationRequested();
 
             return output.ToString();
-        }
-        catch (System.Exception) when (token.IsCancellationRequested) {
-
-            // Manually rethrow cancellation as LLamma throws decode error
-            throw new OperationCanceledException(token);
-        }
-        finally {
+        }, _ => {
 
             GC.KeepAlive(abort);
             _gate.Release();
-        }
+        });
+
+        // LLamaSharp throws decode error for cancels
+        if (result.Result is OperationResult.DecodingFailed)
+            throw new OperationCanceledException(token);
+
+        return result.Value;
     }
 
     private void Deload() {

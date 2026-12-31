@@ -52,15 +52,20 @@ public sealed class AgentTask {
 
         _cacheIncomplete = false;
 
-        try {
+        var result = Guard.Run(() => {
 
             AgentTaskDocumentCacher.CacheEnumeratedDirectories(_documents, clearRestoredEntries);
-        }
-        catch (System.Exception ex) when (ExceptionExtensions.IsAbort(ex)) {
+            return OperationResult.Ok;
+        });
 
-            _cacheIncomplete = true;
-            Debug.WriteLine($"Document caching aborted: {ex}");
+        if (result is OperationResult.Ok) {
+
+            DebugLog.Transcript(Id, "CACHING", "FAIL", result.ToString());
+            return;
         }
+
+        _cacheIncomplete = true;
+        DebugLog.Transcript(Id, "CACHING", "FAIL", result.ToString());
     }
 
     private async Task<OperationResult> PerformToolCall(AgentTaskCall call) {
@@ -112,7 +117,7 @@ public sealed class AgentTask {
         _machine.StartState(StatesEnum.Decide);
         _token = token;
 
-        try {
+        var result = await Guard.RunAsync(async () => {
 
             // Basic task loop
             while (Phase is not StatesEnum.Done) {
@@ -126,29 +131,29 @@ public sealed class AgentTask {
                     StatesEnum.Answer => await Answer(),
                     StatesEnum.Ask => await Ask(),
                     StatesEnum.Resolve => await Resolve(),
-
-                    StatesEnum.Cancel => throw new OperationCanceledException(),
-                    _ => throw new AgentTaskException(OperationResult.GeneralFailure) // Covers StatesEnum.Fail
+                    _ => StatesEnum.Done
                 };
-
-                if (_stillThinking >= 3 ||
-                    _parsingFailure >= 3)
-                    throw new AgentTaskException(OperationResult.TooManyThinkingAttempts);
+                
+                if (_stillThinking >= 3 || _parsingFailure >= 3)
+                    return OperationResult.TooManyThinkingAttempts;
 
                 Go(next);
             }
-        }
-        catch (OperationCanceledException) {
 
-            Go(StatesEnum.Cancel);
-            throw;
-        }
-        catch {
+            return OperationResult.Ok;
 
-            Go(StatesEnum.Fail);
-            throw;
-        }
-        finally { /*report, audit log, clear Temp / Read(was Completing) */ }
+        }, _ => {
+
+            // Implement finally logging eventually
+        });
+
+        if (result is OperationResult.Ok)
+            return;
+
+        if (result is OperationResult.Cancelled)
+            throw new AgentTaskException(OperationResult.Cancelled);
+
+        throw new AgentTaskException(result);
     }
 
     private async Task<StatesEnum> Ask() {
@@ -160,7 +165,7 @@ public sealed class AgentTask {
             prompt: turn,
             enableThinking: false);
 
-        DebugLog.Transcript(Id, "ASK", "PROMPT", modelPrompt);
+        DebugLog.Transcript(Id, "ASK", "MODEL PROMPT", modelPrompt);
 
         _progress.Report(new(Status: "Writing..."));
 
@@ -177,12 +182,12 @@ public sealed class AgentTask {
         if (outcome.Value is not { } reply)
             throw outcome.Result.ToException();
 
-        DebugLog.Transcript(Id, "ASK", "REPLY", reply);
+        DebugLog.Transcript(Id, "ASK", "MODEL REPLY", reply);
 
         _progress.Report(new(Status: reply));
 
         string userResponse = await _app.PromptUserRequest(_token);
-        DebugLog.Transcript(Id, "ASK", "USER REPLY", userResponse);
+        DebugLog.Transcript(Id, "ASK", "USER-REPLY", userResponse);
 
         _qa += $"Q: {reply.Trim()}\nA: {userResponse.Replace("<|", "< |")}\n";
 
@@ -198,7 +203,7 @@ public sealed class AgentTask {
             prompt: turn,
             enableThinking: false);
 
-        DebugLog.Transcript(Id, "ANSWER", "PROMPT", modelPrompt);
+        DebugLog.Transcript(Id, "ANSWER", "MODEL PROMPT", modelPrompt);
 
         _progress.Report(new(Status: "Writing..."));
 
@@ -215,7 +220,7 @@ public sealed class AgentTask {
         if (outcome.Value is not { } reply)
             throw outcome.Result.ToException();
 
-        DebugLog.Transcript(Id, "ANSWER", "REPLY", reply);
+        DebugLog.Transcript(Id, "ANSWER", "MODEL REPLY", reply);
 
         _progress.Report(new(Output: reply.Trim()));
 
@@ -246,7 +251,7 @@ public sealed class AgentTask {
             .Replace("{dirs}", _documents.GetIds(GrammarType.Dirs))
             .Replace("{items}", _documents.GetIds(GrammarType.Items));
 
-        DebugLog.Transcript(Id, "DECIDE", "PROMPT", modelPrompt);
+        DebugLog.Transcript(Id, "DECIDE", "MODEL PROMPT", modelPrompt);
 
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
@@ -259,9 +264,9 @@ public sealed class AgentTask {
 
         // Critical failure, this exits the task
         if (outcome.Value is not { } reply)
-            throw outcome.Result.ToException();
+            throw new AgentTaskException(outcome.Result);
 
-        DebugLog.Transcript(Id, "DECIDE", "REPLY", reply);
+        DebugLog.Transcript(Id, "DECIDE", "MODEL REPLY", reply);
 
         var parsedCall = AgentTaskParser.ParseDecide(
             reply: reply,
@@ -299,7 +304,7 @@ public sealed class AgentTask {
 
         // Critical failure
         if (_lastCall is null)
-            return StatesEnum.Fail;
+            throw new AgentTaskException(OperationResult.GeneralFailure); 
 
         // Read is only valid if it's the last call
         if (_lastCall.Type is not CommandType.Read)
@@ -331,9 +336,11 @@ public sealed class AgentTask {
         if (into is not null)
             context.Add($"INTO: {into}");
 
-        DebugLog.Info(string.Join("|", context));
+        var logContext = string.Join("|", context);
 
-        _log += string.Join("|", context) + "\n";
+        DebugLog.Transcript(Id, "EXECUTE", "LOG CONTEXT", logContext);
+
+        _log += logContext + "\n";
 
         // Mark retry for Decide so model doesn't make same decision
         if (toolResult is not OperationResult.Ok)
@@ -361,7 +368,7 @@ public sealed class AgentTask {
             enableThinking: true,
             _thinkContinuation);
 
-        DebugLog.Transcript(Id, "RESOLVE", "PROMPT", modelPrompt);
+        DebugLog.Transcript(Id, "RESOLVE", "MODEL PROMPT", modelPrompt);
 
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
@@ -374,9 +381,9 @@ public sealed class AgentTask {
 
         // Critical failure, this exits the task
         if (outcome.Value is not { } reply2)
-            throw outcome.Result.ToException();
+            throw new AgentTaskException(outcome.Result);
 
-        DebugLog.Transcript(Id, "RESOLVE", "REPLY", reply2);
+        DebugLog.Transcript(Id, "RESOLVE", "MODEL REPLY", reply2);
 
         var parsedCall = AgentTaskParser.ParseAsk(
             reply: reply2,
@@ -404,7 +411,7 @@ public sealed class AgentTask {
 
         // Clarification not provided, this exits the task
         if (parsedCall.Value.Type is CommandType.Cancel)
-            return StatesEnum.Done;
+            throw new AgentTaskException(OperationResult.ClarificationNotProvided);
 
         return StatesEnum.Decide;
     }

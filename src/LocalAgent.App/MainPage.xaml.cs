@@ -152,13 +152,9 @@ public partial class MainPage : ContentPage {
                     Output = update.Output;
             });
 
-            if (await _app.TaskStartRequest(prompt, progress)) {
-
-                Status = "Finished task";
+            if (await _app.TaskStartRequest(prompt, progress))
                 return OperationResult.Ok;
-            }
 
-            // Don't record not started
             return OperationResult.NotStarted;
             
         }, _ => {
@@ -166,13 +162,13 @@ public partial class MainPage : ContentPage {
             IsWorking = false;
         });
 
-        if (result == OperationResult.Cancelled) {
+        Status = result switch {
 
-            Status = "Task cancelled";
-            return;
-        }
-
-        Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
+            OperationResult.Ok => "Finished task",
+            OperationResult.NotStarted => Status,
+            OperationResult.Cancelled => "Task cancelled",
+            _ => $"Task failed: {result}"
+        };
     }
 
     private bool SetProperty<T>(

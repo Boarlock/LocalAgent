@@ -54,6 +54,7 @@ public sealed class AgentDocumentIndex<TUri>
 
     public void Remove(AgentDocument<TUri> doc) {
 
+        // Remove all children and descendants
         if (ChildrenByParentId.TryGetValue(doc.Id, out var ids)) {
 
             foreach (int id in ids.ToList())
@@ -66,6 +67,7 @@ public sealed class AgentDocumentIndex<TUri>
         IdByPath.Remove(doc.Path);
         DocumentById.Remove(doc.Id);
 
+        // Remove self from parent's child collection.
         foreach (var children in ChildrenByParentId.Values)
             if (children.Remove(doc.Id))
                 break;

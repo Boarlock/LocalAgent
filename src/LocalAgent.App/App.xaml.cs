@@ -4,6 +4,8 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
+    public static readonly Guid AppId = new(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
     public Task<bool> LoadModelRequest(ModelEntry modelEntry)
         => StartJob(token => _link.LoadModel(modelEntry, token));
 
@@ -112,20 +114,28 @@ public partial class App : Application {
 
         base.OnStart();
 
-        try {
+        InitializationStatus status = InitializationStatus.Ok;
 
-            var result = await AppInitializer.InitializeAsync();
+        var result = await Guard.RunAsync(async () => {
+
+            status = await AppInitializer.InitializeAsync();
+
+            return OperationResult.Ok;
+        });
+
+        if (result is OperationResult.Ok) {
 
             // Anything other than NotificationPermissionNotGiven and Okay means Initialized is false
-            Initialized = (result & ~InitializationStatus.NotificationPermissionNotGiven) == 0;
+            Initialized = (status & ~InitializationStatus.NotificationPermissionNotGiven) == 0;
 
-            if (!result.HasFlag(InitializationStatus.NotificationPermissionNotGiven))
+            if (!status.HasFlag(InitializationStatus.NotificationPermissionNotGiven))
                 Notifications = true;
-        }
-        catch (Exception ex) {
 
-            System.Diagnostics.Debug.WriteLine($"Init failed: {ex.Message}");
+            DebugLog.Transcript(AppId, "APP", "INITIALIZATION", $"Initialized: {Initialized}|Notifications: {Notifications}");
+            return;
         }
+
+        DebugLog.Transcript(AppId, "APP", "INITIALIZATION FAIL", result.ToString());
     }
 
     private async Task<bool> StartJob(
@@ -138,15 +148,22 @@ public partial class App : Application {
 
         var job = Job = new AgentJob(work);
 
-        try {
+        var result = await Guard.RunAsync(async () => {
 
             var context = Android.App.Application.Context;
             context.StartForegroundService(new Android.Content.Intent(context, typeof(AgentService)));
 
             await job.Completion;
+            return OperationResult.Ok;
+        }, _ => {
+
+            Job = null;
+        });
+
+        if (result is OperationResult.Ok)
             return true;
-        }
-        finally { Job = null; }
+
+        return false;
     }
 
     private bool SetProperty<T>(
