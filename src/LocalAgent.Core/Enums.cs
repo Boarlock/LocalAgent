@@ -3,6 +3,7 @@ namespace LocalAgent.Core;
 
 public enum CommandType {
 
+    None,
     Ask,
     Answer,
     Continue,
@@ -89,6 +90,8 @@ public enum OperationResult {
     DatabaseFailure,
     OutOfMemory,
     IoError,
-    GeneralFailure
+    GeneralFailure,
+
+    StillThinking
 }
 

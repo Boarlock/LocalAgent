@@ -122,6 +122,7 @@ public sealed class AgentTask {
                     StatesEnum.Execute => await Execute(),
                     StatesEnum.Answer => await Answer(),
                     StatesEnum.Ask => await Ask(),
+                    StatesEnum.Resolve => await Resolve(),
 
                     StatesEnum.Cancel => throw new OperationCanceledException(),
                     StatesEnum.Fail => throw new InvalidOperationException(),
@@ -146,11 +147,11 @@ public sealed class AgentTask {
 
     private async Task<StatesEnum> Ask() {
 
-        string qa = BuildTurn();
+        string turn = BuildTurn();
 
         var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Ask,
-            prompt: qa,
+            prompt: turn,
             enableThinking: false);
 
         DebugLog.Transcript(Id, "ASK", "PROMPT", modelPrompt);
@@ -160,7 +161,7 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0.5f,
+                temperature: 0.3f + Random.Shared.NextSingle() * 0.4f,
                 maxTokens: 96,
                 grammar: null,
                 _token,
@@ -179,49 +180,16 @@ public sealed class AgentTask {
 
         _qa += $"Q: {reply.Trim()}\nA: {userResponse.Replace("<|", "< |")}\n";
 
-        qa = BuildTurn();
-
-        // Thinking enabled for testing
-        (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
-            state: StatesEnum.Resolve,
-            prompt: qa,
-            enableThinking: true);
-
-        DebugLog.Transcript(Id, "RESOLVE", "PROMPT", modelPrompt);
-
-        outcome = await Guard<string?>.RunAsync(
-            () => _app.PromptModelRequest(
-                modelPrompt: modelPrompt,
-                temperature: 0f,
-                maxTokens: 1024,
-                grammar: grammar,
-                token: _token,
-                progress: _progress));
-
-        // Critical failure, this exits the task
-        if (outcome.Value is not { } reply2)
-            throw outcome.Result.ToException();
-
-        DebugLog.Transcript(Id, "RESOLVE", "REPLY", reply2);
-
-        var parsedCall = AgentTaskParser.ParseAsk(
-            reply: reply2,
-            thinking: true);
-
-        // Clarification not provided, this exits the task
-        if (parsedCall is null || parsedCall.Type is CommandType.Cancel)
-            return StatesEnum.Done;
-
-        return StatesEnum.Decide;
+        return StatesEnum.Resolve;
     }
 
     private async Task<StatesEnum> Answer() {
 
-        string final = BuildTurn();
+        string turn = BuildTurn();
 
         var (modelPrompt, _) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Answer,
-            prompt: final,
+            prompt: turn,
             enableThinking: false);
 
         DebugLog.Transcript(Id, "ANSWER", "PROMPT", modelPrompt);
@@ -231,7 +199,7 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0.5f,
+                temperature: 0.3f + Random.Shared.NextSingle() * 0.4f,
                 maxTokens: 512,
                 grammar: null,
                 _token,
@@ -251,10 +219,10 @@ public sealed class AgentTask {
 
     private async Task<StatesEnum> Decide() {
 
-        string file = (_readFile.Value ?? "").Replace("<|", "< |");
         string turn = BuildTurn();
+
         float temperature = _retry
-            ? 0.3f + Random.Shared.NextSingle() * 0.4f   // 0.3 to 0.7
+            ? 0.3f + Random.Shared.NextSingle() * 0.4f
             : 0f;
 
         _progress.Report(new(Status: "Thinking..."));
@@ -292,8 +260,8 @@ public sealed class AgentTask {
             reply: reply,
             thinking: true);
 
-        // Rare with grammar, still a retry
-        if (parsedCall is null) {
+        // Mainly thinking wasn't done yet, retry ensures new response with variety
+        if (parsedCall.Value is null) {
 
             _retry = true;
             return StatesEnum.Decide;
@@ -301,11 +269,11 @@ public sealed class AgentTask {
 
         _retry = false;
 
-        if (parsedCall.Type is CommandType.Ask or CommandType.Answer)
-            return (StatesEnum)parsedCall.Type;
+        if (parsedCall.Value.Type is CommandType.Ask or CommandType.Answer)
+            return (StatesEnum)parsedCall.Value.Type;
 
         // Start execution
-        _lastCall = parsedCall;
+        _lastCall = parsedCall.Value;
         return StatesEnum.Execute;
     }
 
@@ -357,6 +325,55 @@ public sealed class AgentTask {
 
         // Reset last call, restart cycle
         _lastCall = null;
+        return StatesEnum.Decide;
+    }
+
+    private async Task<StatesEnum> Resolve() {
+
+        var turn = BuildTurn();
+
+        float temperature = _retry
+            ? 0.3f + Random.Shared.NextSingle() * 0.4f
+            : 0f;
+
+        // Thinking enabled for testing
+        var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
+            state: StatesEnum.Resolve,
+            prompt: turn,
+            enableThinking: true);
+
+        DebugLog.Transcript(Id, "RESOLVE", "PROMPT", modelPrompt);
+
+        var outcome = await Guard<string?>.RunAsync(
+            () => _app.PromptModelRequest(
+                modelPrompt: modelPrompt,
+                temperature: temperature,
+                maxTokens: 1024,
+                grammar: grammar,
+                token: _token,
+                progress: _progress));
+
+        // Critical failure, this exits the task
+        if (outcome.Value is not { } reply2)
+            throw outcome.Result.ToException();
+
+        DebugLog.Transcript(Id, "RESOLVE", "REPLY", reply2);
+
+        var parsedCall = AgentTaskParser.ParseAsk(
+            reply: reply2,
+            thinking: true);
+
+        // Mainly thinking wasn't done yet, retry ensures new response with variety
+        if (parsedCall.Value is null) {
+
+            _retry = true;
+            return StatesEnum.Resolve;
+        }
+
+        // Clarification not provided, this exits the task
+        if (parsedCall.Value.Type is CommandType.Cancel)
+            return StatesEnum.Done;
+
         return StatesEnum.Decide;
     }
 }

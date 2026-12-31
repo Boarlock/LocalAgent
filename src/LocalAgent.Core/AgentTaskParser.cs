@@ -5,14 +5,15 @@ public static class AgentTaskParser {
 
     const string EndThink = "</think>";
 
-    public static AgentTaskCall? ParseAsk(string reply, bool thinking = false) {
+    public static OperationOutcome<AgentTaskCall?> ParseAsk(string reply, bool thinking = false) {
 
         if (thinking) {
 
             int thinkIndex = reply.IndexOf(EndThink, StringComparison.Ordinal);
 
+            // Thinking wasn't done yet
             if (thinkIndex < 0)
-                return null;
+                return new(OperationResult.StillThinking, null);
 
             reply = reply[(thinkIndex + EndThink.Length)..];
         }
@@ -20,24 +21,24 @@ public static class AgentTaskParser {
         reply = reply.Trim();
 
         if (reply.Length == 0 || reply.Contains('\n'))
-            return null;
+            return new(OperationResult.ParsingFailure, null);
 
         return reply switch {
 
-            "continue" => new(CommandType.Continue),
-
-            _ => new(CommandType.Cancel)
+            "continue" => new(OperationResult.Ok, new(CommandType.Continue)),
+            _ => new(OperationResult.Ok, new(CommandType.Cancel))
         };
     }
 
-    public static AgentTaskCall? ParseDecide(string reply, bool thinking = false) {
+    public static OperationOutcome<AgentTaskCall?> ParseDecide(string reply, bool thinking = false) {
 
         if (thinking) {
 
             int thinkIndex = reply.IndexOf(EndThink, StringComparison.Ordinal);
 
+            // Thinking wasn't done yet
             if (thinkIndex < 0)
-                return null;
+                return new(OperationResult.StillThinking, null);
 
             reply = reply[(thinkIndex + EndThink.Length)..];
         }
@@ -45,7 +46,7 @@ public static class AgentTaskParser {
         reply = reply.Trim();
 
         if (reply.Length == 0 || reply.Contains('\n'))
-            return null;
+            return new(OperationResult.ParsingFailure, null);
 
         if (reply.StartsWith("mkdir ", StringComparison.Ordinal))
             return ParseMkdir(reply);
@@ -55,29 +56,29 @@ public static class AgentTaskParser {
         return seperated[0] switch {
 
             "ask" when seperated.Length is 1
-                => new(CommandType.Ask),
+                => new(OperationResult.Ok, new(CommandType.Ask)),
 
             "answer" when seperated.Length is 1
-                => new(CommandType.Answer),
+                => new(OperationResult.Ok, new(CommandType.Answer)),
 
             "read" when seperated.Length is 2 && int.TryParse(seperated[1], out int readId)
-                => new(CommandType.Read, readId),
+                => new(OperationResult.Ok, new(CommandType.Read, readId)),
 
             "del" when seperated.Length is 2 && int.TryParse(seperated[1], out int deleteId)
-                => new(CommandType.Delete, deleteId),
+                => new(OperationResult.Ok, new(CommandType.Delete, deleteId)),
 
             "mov" when seperated.Length is 3 &&
                 int.TryParse(seperated[1], out int moveId) &&
                 int.TryParse(seperated[2], out int dirId)
-                    => new(CommandType.Move, moveId, dirId),
+                    => new(OperationResult.Ok, new(CommandType.Move, moveId, dirId)),
 
             "rename" when seperated.Length is 3 &&
                 int.TryParse(seperated[1], out int renameId) &&
                 Unquote(seperated[2]) is { } name
-                    => new(CommandType.Rename, renameId, 0, name),
+                    => new(OperationResult.Ok, new(CommandType.Rename, renameId, 0, name)),
 
-            _ => null
-        };
+            _ => new(OperationResult.ParsingFailure, null)
+    };
     }
 
     private static string? Unquote(string name) {
@@ -91,14 +92,14 @@ public static class AgentTaskParser {
                     : null;
     }
 
-    private static AgentTaskCall? ParseMkdir(string reply) {
+    private static OperationOutcome<AgentTaskCall?> ParseMkdir(string reply) {
 
         int quote = reply.LastIndexOf('"');
 
         return quote >= 6 &&
             Unquote(reply[6.. (quote + 1)]) is { } name &&
             int.TryParse(reply[(quote + 1)..], out int parentId)
-                ? new(CommandType.MakeDirectory, 0, parentId, name)
-                : null;
+                ? new(OperationResult.Ok, new(CommandType.MakeDirectory, 0, parentId, name))
+                : new(OperationResult.ParsingFailure, null);
     }
 }
