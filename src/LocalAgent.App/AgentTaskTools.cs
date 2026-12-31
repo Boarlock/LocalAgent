@@ -36,6 +36,13 @@ public static class AgentTaskTools {
             check.Result is OperationResult.NotAFile)
             return new(check.Result, null);
 
+        if (doc.Size is 0)
+            return new(OperationResult.Ok, "**EMPTY**");
+
+        bool isText =
+            doc.Type.StartsWith("text/", StringComparison.OrdinalIgnoreCase) ||
+            doc.Extension.Equals("txt", StringComparison.OrdinalIgnoreCase);
+
         var result = await Guard<string?>.RunAsync(async () => {
 
             token.ThrowIfCancellationRequested();
@@ -44,30 +51,43 @@ public static class AgentTaskTools {
             using Stream stream = Application.Context.ContentResolver!.OpenInputStream(doc.Document!)
                 ?? throw new Java.Lang.IllegalStateException("Input stream is null");
 
+            if (isText) {
+
+                using StreamReader reader = new(stream);
+                return await reader.ReadToEndAsync(token);
+            }
+
             using var converter = new Converter();
 
             token.ThrowIfCancellationRequested();
 
-            var result = await converter.ConvertStreamAsync(
+            var converted = await converter.ConvertStreamAsync(
                 stream,
                 new StreamInfo {
 
                     FileName = doc.Name,
                     Extension = doc.Extension
-                });
+                },
+                cancellationToken: token);
 
-            return result.TextContent;
+            return converted.TextContent;
         });
 
         // Check result first for specific failures
         if (result.Result is not OperationResult.Ok)
             return result;
 
-        // If text is empty or null conversion failed or empty file
-        if (string.IsNullOrEmpty(result.Value))
+        // If text is null conversion failed
+        if (result.Value is null)
             return result with {
 
                 Result = OperationResult.UnsupportedFormat
+            };
+
+        if (result.Value.IsWhiteSpace())
+            return result with {
+
+                Value = "**EMPTY**"
             };
 
         return result;

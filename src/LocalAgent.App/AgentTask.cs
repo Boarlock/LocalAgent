@@ -1,3 +1,4 @@
+using Android.Health.Connect.DataTypes.Units;
 using System.Diagnostics;
 
 namespace LocalAgent.App;
@@ -106,9 +107,7 @@ public sealed class AgentTask {
                 var outcome = await AgentTaskTools.ReadFile(_documents, call.Id, _token);
 
                 // Preserves data even if operation didn't complete successfully / interrupted read
-                if (outcome.Value is not null)
-                    _readFile = outcome;
-
+                _readFile = outcome;
                 return outcome.Result;
             case CommandType.Delete:
                 result = await AgentTaskTools.DeleteDocument(_documents, call.Id, _token);
@@ -160,6 +159,8 @@ public sealed class AgentTask {
             .Replace("{dirs}", _documents.GetIds(GrammarType.Dirs))
             .Replace("{items}", _documents.GetIds(GrammarType.Items));
 
+        DebugLog.Transcript(Id, "DECIDE", "PROMPT", modelPrompt);
+
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
@@ -173,8 +174,11 @@ public sealed class AgentTask {
         if (outcome.Value is not { } reply)
             throw outcome.Result.ToException();
 
+        DebugLog.Transcript(Id, "DECIDE", "REPLY", reply);
+
         var parsedCall = AgentTaskParser.ParseDecide(reply);
 
+        // Rare with grammar
         if (parsedCall is null) {
 
             _retry = true;
@@ -224,18 +228,19 @@ public sealed class AgentTask {
         if (into is not null)
             context.Add($"INTO: {into}");
 
+        DebugLog.Info(string.Join("|", context));
+
         _log += string.Join("|", context) + "\n";
 
-        if (toolResult is not OperationResult.Ok) {
-
-            // No Retry here yet, Log will reflect failures
-        }
+        if (toolResult is not OperationResult.Ok)
+            _retry = true;
+        else
+            _retry = false;
 
         _lastCall = null;
         return StatesEnum.Decide;
     }
 
-    // No retry for answer as it's terminal
     private async Task<StatesEnum> Answer() {
 
         string final = BuildTurn();
@@ -244,6 +249,8 @@ public sealed class AgentTask {
             state: StatesEnum.Answer,
             prompt: final,
             enableThinking: false);
+
+        DebugLog.Transcript(Id, "ANSWER", "PROMPT", modelPrompt);
 
         _progress.Report(new(Status: "Writing..."));
 
@@ -260,6 +267,8 @@ public sealed class AgentTask {
         if (outcome.Value is not { } reply)
             throw outcome.Result.ToException();
 
+        DebugLog.Transcript(Id, "ANSWER", "REPLY", reply);
+
         _progress.Report(new(Output: reply.Trim()));
 
         return StatesEnum.Done;
@@ -273,6 +282,8 @@ public sealed class AgentTask {
             state: StatesEnum.Ask,
             prompt: qa,
             enableThinking: false);
+
+        DebugLog.Transcript(Id, "ASK", "PROMPT", modelPrompt);
 
         _progress.Report(new(Status: "Writing..."));
 
@@ -289,9 +300,12 @@ public sealed class AgentTask {
         if (outcome.Value is not { } reply)
             throw outcome.Result.ToException();
 
+        DebugLog.Transcript(Id, "ASK", "REPLY", reply);
+
         _progress.Report(new(Status: reply));
 
         string userResponse = await _app.PromptUserRequest(_token);
+        DebugLog.Transcript(Id, "ASK", "USER REPLY", userResponse);
 
         _qa += $"Q: {reply.Trim()}\nA: {userResponse.Replace("<|", "< |")}\n";
 
@@ -302,10 +316,12 @@ public sealed class AgentTask {
             prompt: qa,
             enableThinking: false);
 
+        DebugLog.Transcript(Id, "RESOLVE", "PROMPT", modelPrompt);
+
         outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0.5f,
+                temperature: 0f,
                 maxTokens: 8,
                 grammar: grammar,
                 token: _token,
@@ -314,6 +330,8 @@ public sealed class AgentTask {
 
         if (outcome.Value is not { } reply2)
             throw outcome.Result.ToException();
+
+        DebugLog.Transcript(Id, "RESOLVE", "REPLY", reply2);
 
         var parsedCall = AgentTaskParser.ParseAsk(reply2);
 
@@ -325,7 +343,7 @@ public sealed class AgentTask {
 
     private string BuildTurn()
         => $"REQUEST:\n{_userPrompt}\n" +
-        $"TREE:\n{AgentDocumentManifest.GetDocumentManifest(_documents, _cacheIncomplete)}\n" +
+        $"TREE{(_cacheIncomplete ? " (incomplete)" : string.Empty)}:\n{AgentDocumentManifest.GetDocumentManifest(_documents)}\n" +
         $"LOG:\n{_log}\n" +
         $"QA:\n{_qa}\n" +
         $"READ:\n{(_readFile.Value ?? "").Replace("<|", "< |")}";

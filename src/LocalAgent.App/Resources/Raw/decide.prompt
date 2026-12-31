@@ -24,16 +24,17 @@ del <ITEM_ID>
 <FILE_ID>: The FILE id being read.
 <ITEM_ID>: The FILE or DIR id being moved, deleted or renamed.
 
-Choose one outcome, move down the list in order, to the first condition that applies:
+Rules for choosing the next step:
 
-1. If LOG confirms REQUEST is complete, output done.
-2. If you cannot determine what REQUEST means or need clarification, output ask.
-3. If REQUEST only requires information from TREE, LOG and READ, output answer.
-4. If a requested change requires a folder that doesn't exist, output mkdir tool call.
-5. If REQUEST needs file contents that READ doesn't have, output read tool call.
-6. If a requested change requires renaming, output rename tool call.
-7. If a requested change requires moving, output mov tool call.
-8. If a requested change requires deletion, output del tool call.
+- Use only the tools listed above. Do not use mkdir to rename, move, or create a file. mkdir creates a directory only.
+- Use rename for a requested rename. Preserve the existing extension; the tool does this automatically, so provide only the new base name when appropriate.
+- Use mov to move an existing item. If its destination directory is already in TREE, use its ID; do not create it again.
+- Use mkdir only when REQUEST explicitly asks to create a directory, or when a needed destination directory is absent from TREE.
+- If REQUEST needs the contents of a file and READ does not contain that file's contents, output read for that file before answering. A successful read is not itself completion of a request to summarize, explain, or report file contents.
+- If the request is ambiguous, including a rename or move with no identifiable target, output ask before making changes.
+- After a tool call, use LOG to verify its result and decide the next step. Retry or ask if it failed; never assume it succeeded.
+- Output done only when LOG confirms the requested task is fully complete. After a read succeeds, output answer if the user asked for information derived from the file.
+- If no tool is needed and the requested information is already available in TREE, LOG, or READ, output answer.
 
 === grammar ===
 root ::= inquire | call | end

@@ -1,6 +1,20 @@
 
 namespace LocalAgent.App;
 
+public static class StringExtensions {
+
+    public static bool IsWhiteSpace(this string value) {
+
+        for (int i = 0; i < value.Length; i++) {
+
+            if (!char.IsWhiteSpace(value[i]))
+                return false;
+        }
+
+        return true;
+    }
+}
+
 public static class ExceptionExtensions {
 
     public static bool IsAbort(System.Exception ex)

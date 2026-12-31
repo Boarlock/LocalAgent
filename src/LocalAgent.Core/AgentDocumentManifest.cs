@@ -6,14 +6,9 @@ public static class AgentDocumentManifest<TUri>
     where TUri : class {
 
     public static string GetDocumentManifest(
-        AgentDocumentIndex<TUri> documents,
-        bool cacheIncomplete) {
+        AgentDocumentIndex<TUri> documents) {
 
         StringBuilder sb = new();
-
-        sb.AppendLine(cacheIncomplete
-            ? "FILESYSTEM|incomplete"
-            : "FILESYSTEM");
 
         foreach (AgentDocument<TUri> root in documents.Roots) {
 
