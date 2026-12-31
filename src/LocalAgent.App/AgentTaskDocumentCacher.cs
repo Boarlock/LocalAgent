@@ -37,9 +37,6 @@ public static class AgentTaskDocumentCacher {
             string? mime = null;
             Uri? rootDocUri = null;
 
-            // The root's OWN row (not its children): name and mime type.
-            // Cancel / out-of-memory are rethrown so the whole walk stops.
-
             OperationResult result = Guard.Run( () => {
 
                 string treeDocId = DocumentsContract.GetTreeDocumentId(treeUri)!;
@@ -62,7 +59,7 @@ public static class AgentTaskDocumentCacher {
                 mime = cursor.GetString(cursor.GetColumnIndexOrThrow(Projection[2]));
 
                 return OperationResult.Ok;
-            }, rethrowAbort: true);
+            });
 
             bool resultOk = result is OperationResult.Ok;
             bool isDirectory = resultOk && mime is DocumentsContract.Document.MimeTypeDir;
@@ -110,82 +107,70 @@ public static class AgentTaskDocumentCacher {
         List<int> childIds = [];
         List<AgentDocument> subDirectories = [];
         Dictionary<string, int> namesSeen = [];
-        OperationResult listResult = OperationResult.GeneralFailure;
 
-        try {
+        Guard.Run(() => {
 
-            listResult = Guard.Run(() => {
+            string parentDocId = DocumentsContract.GetDocumentId(parent.Document)!;
+            Uri? childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, parentDocId);
 
-                string parentDocId = DocumentsContract.GetDocumentId(parent.Document)!;
-                Uri? childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, parentDocId);
+            if (childrenUri is null)
+                return OperationResult.InvalidURI;
 
-                if (childrenUri is null)
-                    return OperationResult.InvalidURI;
+            using var cursor = resolver.Query(childrenUri, Projection, null, null, null);
 
-                using var cursor = resolver.Query(childrenUri, Projection, null, null, null);
+            if (cursor is null)
+                return OperationResult.ProviderUnavailable;
 
-                if (cursor is null)
-                    return OperationResult.ProviderUnavailable;
+            int idCol = cursor.GetColumnIndexOrThrow(Projection[0]);
+            int nameCol = cursor.GetColumnIndexOrThrow(Projection[1]);
+            int mimeCol = cursor.GetColumnIndexOrThrow(Projection[2]);
+            int sizeCol = cursor.GetColumnIndexOrThrow(Projection[3]);
 
-                int idCol = cursor.GetColumnIndexOrThrow(Projection[0]);
-                int nameCol = cursor.GetColumnIndexOrThrow(Projection[1]);
-                int mimeCol = cursor.GetColumnIndexOrThrow(Projection[2]);
-                int sizeCol = cursor.GetColumnIndexOrThrow(Projection[3]);
+            while (cursor.MoveToNext()) {
 
-                while (cursor.MoveToNext()) {
+                string id = cursor.GetString(idCol) ?? string.Empty;
+                string name = cursor.GetString(nameCol) ?? "Unknown Name";
+                string? mime = cursor.GetString(mimeCol);
+                long size = 0;
 
-                    string id = cursor.GetString(idCol) ?? string.Empty;
-                    string name = cursor.GetString(nameCol) ?? "Unknown Name";
-                    string? mime = cursor.GetString(mimeCol);
-                    long size = 0;
+                bool isDirectory = mime is DocumentsContract.Document.MimeTypeDir;
+                var (docType, ext) = ResolveTypeAndExtension(name, mime, isDirectory);
 
-                    bool isDirectory = mime is DocumentsContract.Document.MimeTypeDir;
-                    var (docType, ext) = ResolveTypeAndExtension(name, mime, isDirectory);
+                if (!isDirectory)
+                    size = Math.Max(0, cursor.GetLong(sizeCol));
 
-                    if (!isDirectory)
-                        size = Math.Max(0, cursor.GetLong(sizeCol));
+                Uri? childDocUri = string.IsNullOrEmpty(id)
+                    ? null
+                    : DocumentsContract.BuildDocumentUriUsingTree(treeUri, id);
 
-                    Uri? childDocUri = string.IsNullOrEmpty(id)
-                        ? null
-                        : DocumentsContract.BuildDocumentUriUsingTree(treeUri, id);
+                string uniqueName = DeduplicateName(name, namesSeen);
+                string childPath = parent.Path + uniqueName + (isDirectory ? Sep : string.Empty);
 
-                    string uniqueName = DeduplicateName(name, namesSeen);
-                    string childPath = parent.Path + uniqueName + (isDirectory ? Sep : string.Empty);
+                int childId = documents.NextId();
+                AgentDocument child = new(
+                    Id: childId,
+                    RootId: parent.RootId,
+                    ParentDocument: parent.Document,
+                    Document: childDocUri,
+                    Name: name,
+                    Type: docType,
+                    Size: size,
+                    Extension: ext,
+                    Path: childPath,
+                    Result: OperationResult.Ok);
 
-                    int childId = documents.NextId();
-                    AgentDocument child = new(
-                        Id: childId,
-                        RootId: parent.RootId,
-                        ParentDocument: parent.Document,
-                        Document: childDocUri,
-                        Name: name,
-                        Type: docType,
-                        Size: size,
-                        Extension: ext,
-                        Path: childPath,
-                        Result: OperationResult.Ok);
+                documents.DocumentById[childId] = child;
+                documents.IdByPath[childPath] = childId;
+                childIds.Add(childId);
 
-                    documents.DocumentById[childId] = child;
-                    documents.IdByPath[childPath] = childId;
-                    childIds.Add(childId);
+                if (isDirectory)
+                    subDirectories.Add(child);
+            }
 
-                    if (isDirectory)
-                        subDirectories.Add(child);
-                }
+            return OperationResult.Ok;
 
-                return OperationResult.Ok;
-            }, rethrowAbort: true);
-        }
-        catch (System.Exception ex) when (ExceptionExtensions.IsAbort(ex)) {
+        }, listResult => {
 
-            // Marker (below) says Cancelled / OutOfMemory, then the abort keeps unwinding.
-            listResult = ex.GetOperationResult();
-            throw;
-        }
-        finally {
-
-            // Runs on success, handled errors, and while an abort unwinds, so a partial listing is kept.
-            // The marker is deliberately NOT registered in IdByPath since it is not a real child.
             if (listResult is not OperationResult.Ok) {
 
                 int markerId = documents.NextId();
@@ -206,7 +191,7 @@ public static class AgentTaskDocumentCacher {
             }
 
             documents.ChildrenByParentId[parent.Id] = childIds;
-        }
+        });
 
         // Recurse only after the cursor is closed, so open cursors don't stack with depth.
         foreach (AgentDocument doc in subDirectories)
@@ -245,10 +230,8 @@ public static class AgentTaskDocumentCacher {
         if (isDirectory)
             return ("directory", string.Empty);
 
-        // 1. Prefer the actual extension on COLUMN_DISPLAY_NAME when present.
         string extFromName = ExtractExtension(displayName);
 
-        // 2. Fallback to Android's MIME -> extension map (and overrides for gaps).
         string? extFromMime = null;
 
         if (!string.IsNullOrWhiteSpace(mime)) {
@@ -262,7 +245,6 @@ public static class AgentTaskDocumentCacher {
             ? extFromName
             : NormalizeExtension(extFromMime);
 
-        // 3. Keep Type as the high-level MIME category (or "file" if missing).
         string type = "file";
 
         if (!string.IsNullOrWhiteSpace(mime)) {
@@ -281,7 +263,6 @@ public static class AgentTaskDocumentCacher {
 
         string trimmed = name.Trim();
 
-        // Optional: handle common compound archives before Path.GetExtension.
         if (trimmed.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
             return "tar.gz";
 

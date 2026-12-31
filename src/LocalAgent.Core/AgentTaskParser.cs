@@ -3,7 +3,19 @@ namespace LocalAgent.Core;
 
 public static class AgentTaskParser {
 
-    public static AgentTaskCall? ParseAsk(string reply) {
+    const string EndThink = "</think>";
+
+    public static AgentTaskCall? ParseAsk(string reply, bool thinking = false) {
+
+        if (thinking) {
+
+            int thinkIndex = reply.IndexOf(EndThink, StringComparison.Ordinal);
+
+            if (thinkIndex < 0)
+                return null;
+
+            reply = reply[(thinkIndex + EndThink.Length)..];
+        }
 
         reply = reply.Trim();
 
@@ -18,7 +30,17 @@ public static class AgentTaskParser {
         };
     }
 
-    public static AgentTaskCall? ParseDecide(string reply) {
+    public static AgentTaskCall? ParseDecide(string reply, bool thinking = false) {
+
+        if (thinking) {
+
+            int thinkIndex = reply.IndexOf(EndThink, StringComparison.Ordinal);
+
+            if (thinkIndex < 0)
+                return null;
+
+            reply = reply[(thinkIndex + EndThink.Length)..];
+        }
 
         reply = reply.Trim();
 
@@ -31,9 +53,6 @@ public static class AgentTaskParser {
         string[] seperated = reply.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
 
         return seperated[0] switch {
-
-            "done" when seperated.Length is 1
-                => new(CommandType.Done),
 
             "ask" when seperated.Length is 1
                 => new(CommandType.Ask),

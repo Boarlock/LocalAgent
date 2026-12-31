@@ -7,6 +7,9 @@ public sealed class ModelPrompts {
     private static string? _systemPrompt;
     private static readonly Dictionary<StatesEnum, PhasePrompt> _phaseByType = [];
 
+    // Any text, then the closing tag
+    private const string ThinkGrammar = "think ::= ([^<] | \"<\" [^/] | \"</\" [^t])* \"</think>\" [\\n]*\n";
+
     private const string SystemRole = "system";
     private const string UserRole = "user";
     private const string AssistantRole = "assistant";
@@ -40,13 +43,18 @@ public sealed class ModelPrompts {
         sb.Append(prompt.Trim());
         sb.Append(ImEnd).Append('\n');
 
-        // Assistant turn header (optionally prefill empty think block for Qwen 3/3.5 non-thinking)
+        // Assistant turn
         sb.Append(ImStart).Append(AssistantRole).Append('\n');
 
         sb.Append(enableThinking
                 ? "<think>\n"
                 : "<think>\n\n</think>\n\n");
 
-        return (sb.ToString(), enableThinking ? null : phasePrompt.Grammar);
+        string? grammar = phasePrompt.Grammar;
+
+        if (enableThinking && grammar is not null)
+            grammar = "root ::= think body\n" + ThinkGrammar + grammar.Replace("root ::=", "body ::=");
+
+        return (sb.ToString(), grammar);
     }
 }

@@ -5,24 +5,46 @@ public static class Guard {
 
     public static OperationResult Run(
         Func<OperationResult> work,
-        bool rethrowAbort = false) {
+        Action<OperationResult>? endWork = null) {
 
-        try { return work(); }
-        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
+        var result = OperationResult.GeneralFailure;
 
-            return ex.GetOperationResult();
+        try {
+
+            return result = work();
         }
+        catch (System.Exception ex) when (!ExceptionExtensions.IsAbort(ex)) {
+
+            return result = ex.GetOperationResult();
+        }
+        catch (System.Exception ex) {
+
+            result = ex.GetOperationResult(); // aborts only
+            throw;
+        }
+        finally { endWork?.Invoke(result); }
     }
 
     public static async Task<OperationResult> RunAsync(
         Func<Task<OperationResult>> work,
-        bool rethrowAbort = false) {
+        Action<OperationResult>? endWork = null) {
 
-        try { return await work(); }
-        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
+        var result = OperationResult.GeneralFailure;
 
-            return ex.GetOperationResult();
+        try {
+
+            return result = await work();
         }
+        catch (System.Exception ex) when (!ExceptionExtensions.IsAbort(ex)) {
+
+            return result = ex.GetOperationResult();
+        }
+        catch (System.Exception ex) {
+
+            result = ex.GetOperationResult(); // aborts only
+            throw;
+        }
+        finally { endWork?.Invoke(result); }
     }
 }
 
@@ -30,23 +52,51 @@ public static class Guard<T> {
 
     public static OperationOutcome<T> Run(
         Func<T> work,
-        bool rethrowAbort = false) {
+        Action<OperationResult>? endWork = null) {
 
-        try { return new(OperationResult.Ok, work()); }
-        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
+        var result = OperationResult.GeneralFailure;
 
-            return new(ex.GetOperationResult(), default);
+        try {
+
+            T value = work();
+            result = OperationResult.Ok;
+            return new(result, value);
         }
+        catch (System.Exception ex) when (!ExceptionExtensions.IsAbort(ex)) {
+
+            result = ex.GetOperationResult();
+            return new(result, default);
+        }
+        catch (System.Exception ex) {
+
+            result = ex.GetOperationResult(); // aborts only
+            throw;
+        }
+        finally { endWork?.Invoke(result); }
     }
 
     public static async Task<OperationOutcome<T>> RunAsync(
         Func<Task<T>> work,
-        bool rethrowAbort = false) {
+        Action<OperationResult>? endWork = null) {
 
-        try { return new(OperationResult.Ok, await work()); }
-        catch (System.Exception ex) when (!(rethrowAbort && ExceptionExtensions.IsAbort(ex))) {
+        var result = OperationResult.GeneralFailure;
 
-            return new(ex.GetOperationResult(), default);
+        try {
+
+            T value = await work();
+            result = OperationResult.Ok;
+            return new(result, value);
         }
+        catch (System.Exception ex) when (!ExceptionExtensions.IsAbort(ex)) {
+
+            result = ex.GetOperationResult();
+            return new(result, default);
+        }
+        catch (System.Exception ex) {
+
+            result = ex.GetOperationResult(); // aborts only
+            throw;
+        }
+        finally { endWork?.Invoke(result); }
     }
 }

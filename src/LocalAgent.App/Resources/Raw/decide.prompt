@@ -30,17 +30,14 @@ Rules for choosing the next step:
 - Use rename for a requested rename. Preserve the existing extension; the tool does this automatically, so provide only the new base name when appropriate.
 - Use mov to move an existing item. If its destination directory is already in TREE, use its ID; do not create it again.
 - Use mkdir only when REQUEST explicitly asks to create a directory, or when a needed destination directory is absent from TREE.
-- If REQUEST needs the contents of a file and READ does not contain that file's contents, output read for that file before answering. A successful read is not itself completion of a request to summarize, explain, or report file contents.
+- If REQUEST needs the contents of a file and READ does not contain that file's contents, output read for that file before answering.
 - If the request is ambiguous, including a rename or move with no identifiable target, output ask before making changes.
-- After a tool call, use LOG to verify its result and decide the next step. Retry or ask if it failed; never assume it succeeded.
-- Output done only when LOG confirms the requested task is fully complete. After a read succeeds, output answer if the user asked for information derived from the file.
-- If no tool is needed and the requested information is already available in TREE, LOG, or READ, output answer.
+- Use LOG to verify tool call results and decide the next step. Retry or ask if it failed.
+- If no tool is needed and the requested task is fully complete or already available in TREE, LOG, or READ, output answer.
 
 === grammar ===
-root ::= inquire | call | end
-inquire ::= "ask" | "answer"
+root ::= "ask" | call | "answer"
 call ::= (mkdir | read | rename | mov | del) "\n"
-end ::= "done"
 read   ::= "read " file
 rename ::= "rename " item " " name
 mov   ::= "mov " item " " into

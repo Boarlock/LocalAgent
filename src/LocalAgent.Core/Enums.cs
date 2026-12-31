@@ -3,16 +3,15 @@ namespace LocalAgent.Core;
 
 public enum CommandType {
 
-    Done,
     Ask,
     Answer,
-    Read,
-    Delete,
-    Move,
-    Rename,
-    MakeDirectory,
     Continue,
-    Cancel
+    Cancel,
+    MakeDirectory,
+    Read,
+    Rename,
+    Move,
+    Delete
 }
 
 public enum GrammarType {
@@ -42,11 +41,11 @@ public enum RestoreType {
 
 public enum StatesEnum {
 
+    Ask,
+    Answer,
+    Resolve,
     Decide,
     Execute,
-    Answer,
-    Ask,
-    Resolve,
     Done,
     Cancel,
     Fail
