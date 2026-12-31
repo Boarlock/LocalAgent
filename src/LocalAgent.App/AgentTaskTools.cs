@@ -1,7 +1,6 @@
 using Android.Provider;
 using MarkItDown.CSharp;
 using System.Text.Json;
-using Application = Android.App.Application;
 
 namespace LocalAgent.App;
 
@@ -11,7 +10,7 @@ public static class AgentTaskTools {
 
     static AgentTaskTools() {
 
-        _app = (App)Microsoft.Maui.Controls.Application.Current!;
+        _app = (App)MauiApp.Current!;
     }
 
     private static readonly JsonSerializerOptions WriteOptions = new() {
@@ -48,7 +47,7 @@ public static class AgentTaskTools {
             token.ThrowIfCancellationRequested();
 
             // Guard handles the exception
-            using Stream stream = Application.Context.ContentResolver!.OpenInputStream(doc.Document!)
+            using Stream stream = AndroidApp.Context.ContentResolver!.OpenInputStream(doc.Document!)
                 ?? throw new Java.Lang.IllegalStateException("Input stream is null");
 
             if (isText) {
@@ -154,7 +153,7 @@ public static class AgentTaskTools {
                 documents,
                 new(RestoreType.Rename, doc.Path, newPath),
                 () => (renamed = DocumentsContract.RenameDocument(
-                    Application.Context.ContentResolver!,
+                    AndroidApp.Context.ContentResolver!,
                     doc.Document!,
                     newName)) is not null,
                 token);
@@ -231,7 +230,7 @@ public static class AgentTaskTools {
                 documents,
                 new(RestoreType.Moved, doc.Path, newPath),
                 () => (moved = DocumentsContract.MoveDocument(
-                    Application.Context.ContentResolver!,
+                    AndroidApp.Context.ContentResolver!,
                     doc.Document!,
                     doc.ParentDocument!,
                     folder.Document!)) is not null,
@@ -294,7 +293,7 @@ public static class AgentTaskTools {
             var result = await SaveRestoreWrapper(
                 documents,
                 new(RestoreType.Delete, doc.Path, backupPath),
-                () => DocumentsContract.DeleteDocument(Application.Context.ContentResolver!, doc.Document!),
+                () => DocumentsContract.DeleteDocument(AndroidApp.Context.ContentResolver!, doc.Document!),
                 token,
                 () => TryDeleteLocal(backupPath));
 
@@ -347,7 +346,7 @@ public static class AgentTaskTools {
         string backupPath)
         => await Guard.RunAsync(async () => {
 
-            using Stream source = Application.Context.ContentResolver!.OpenInputStream(doc.Document!)
+            using Stream source = AndroidApp.Context.ContentResolver!.OpenInputStream(doc.Document!)
                     ?? throw new System.IO.IOException("Source stream is null");
 
             await using var destination = new FileStream(
@@ -397,7 +396,7 @@ public static class AgentTaskTools {
                 documents,
                 new(RestoreType.Created, newPath, newPath),
                 () => (created = DocumentsContract.CreateDocument(
-                Application.Context.ContentResolver!,
+                AndroidApp.Context.ContentResolver!,
                 parent.Document!,
                 DocumentsContract.Document.MimeTypeDir,
                 name)) is not null,
@@ -503,7 +502,7 @@ public static class AgentTaskTools {
             string dirDocId = DocumentsContract.GetDocumentId(parent.Document)!;
             Uri childrenUri = DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, dirDocId)!;
 
-            using var cursor = Application.Context.ContentResolver!.Query(childrenUri, Projection, null, null, null);
+            using var cursor = AndroidApp.Context.ContentResolver!.Query(childrenUri, Projection, null, null, null);
 
             if (cursor is null)
                 return OperationResult.ProviderUnavailable;

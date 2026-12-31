@@ -56,6 +56,7 @@ public enum StatesEnum {
 public enum OperationResult {
 
     Ok,
+    NotStarted,
 
     DecodingFailed,
     ContextOverflow,

@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace LocalAgent.App;
 
-public sealed class ModelLink(App app) : IDisposable {
+public sealed class ModelLink(App app) {
 
     private readonly App _app = app;
 
@@ -28,13 +28,10 @@ public sealed class ModelLink(App app) : IDisposable {
     private LLamaWeights? _weights;
     private StatelessExecutor? _executor;
 
-    private bool _disposed;
-
     public async Task LoadModel(
         ModelEntry modelEntry,
         CancellationToken cancellationToken) {
 
-        ObjectDisposedException.ThrowIf(_disposed, this);
         string modelPath = Path.Combine(_app.ModelDir, modelEntry.FileName);
 
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
@@ -47,8 +44,7 @@ public sealed class ModelLink(App app) : IDisposable {
 
         try {
 
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            DisposeCore();
+            Deload();
 
             var parameters = new ModelParams(modelPath) {
 
@@ -88,8 +84,6 @@ public sealed class ModelLink(App app) : IDisposable {
         string text,
         bool special = true) {
 
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
         LLamaWeights? weights = Volatile.Read(ref _weights)
             ?? throw new InvalidOperationException("Model is not loaded.");
 
@@ -104,8 +98,6 @@ public sealed class ModelLink(App app) : IDisposable {
         string text,
         int tokenLimit,
         bool special = true) {
-
-        ObjectDisposedException.ThrowIf(_disposed, this);
 
         ArgumentOutOfRangeException.ThrowIfNegative(tokenLimit);
 
@@ -133,6 +125,7 @@ public sealed class ModelLink(App app) : IDisposable {
             }
 
             if (mid <= low) {
+
                 mid = low + 1;
 
                 if (mid < span.Length &&
@@ -243,29 +236,7 @@ public sealed class ModelLink(App app) : IDisposable {
         }
     }
 
-    public void Dispose() {
-
-        if (_disposed)
-            return;
-
-        _gate.Wait();
-
-        try {
-
-            if (_disposed)
-                return;
-
-            _disposed = true;
-            DisposeCore();
-        }
-        finally {
-
-            _gate.Release();
-            _gate.Dispose();
-        }
-    }
-
-    private void DisposeCore() {
+    private void Deload() {
 
         _weights?.Dispose();
 

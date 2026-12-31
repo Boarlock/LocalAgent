@@ -269,6 +269,7 @@ public sealed class AgentTask {
 
         if (parsedCall.Result is OperationResult.StillThinking) {
 
+            _retry = true;
             _stillThinking++;
             _thinkContinuation += parsedCall.Value!.Text;
             return StatesEnum.Decide;
@@ -383,6 +384,7 @@ public sealed class AgentTask {
 
         if (parsedCall.Result is OperationResult.StillThinking) {
 
+            _retry = true;
             _stillThinking++;
             _thinkContinuation += parsedCall.Value!.Text;
             return StatesEnum.Resolve;

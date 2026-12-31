@@ -3,21 +3,31 @@ namespace LocalAgent.Core;
 
 public static class AgentTaskParser {
 
-    const string EndThink = "</think>";
+    const string thinkEndTag = "</think>";
+
+    private static string TrimPartialTag(string text) {
+
+        // Backward iteration, matches any portion of '</think>' to the end of the reply
+        for (int i = thinkEndTag.Length - 1; i > 0; i--)
+            if (text.EndsWith(thinkEndTag[..i], StringComparison.Ordinal))
+                return text[..^i];
+
+        return text;
+    }
 
     public static OperationOutcome<AgentTaskCall?> ParseAsk(string reply, bool thinking = false) {
 
         if (thinking) {
 
-            int thinkIndex = reply.IndexOf(EndThink, StringComparison.Ordinal);
+            int thinkIndex = reply.IndexOf(thinkEndTag, StringComparison.Ordinal);
 
             // Thinking wasn't done yet
             if (thinkIndex < 0) {
 
-                return new(OperationResult.StillThinking, new(CommandType.Think, Text: reply));
+                return new(OperationResult.StillThinking, new(CommandType.Think, Text: TrimPartialTag(reply)));
             }
 
-            reply = reply[(thinkIndex + EndThink.Length)..];
+            reply = reply[(thinkIndex + thinkEndTag.Length)..];
         }
 
         reply = reply.Trim();
@@ -28,7 +38,8 @@ public static class AgentTaskParser {
         return reply switch {
 
             "continue" => new(OperationResult.Ok, new(CommandType.Continue)),
-            _ => new(OperationResult.Ok, new(CommandType.Cancel))
+            "cancel" => new(OperationResult.Ok, new(CommandType.Cancel)),
+            _ => new(OperationResult.ParsingFailure, null)
         };
     }
 
@@ -36,16 +47,23 @@ public static class AgentTaskParser {
 
         if (thinking) {
 
-            int thinkIndex = reply.IndexOf(EndThink, StringComparison.Ordinal);
+            int thinkIndex = reply.IndexOf(thinkEndTag, StringComparison.Ordinal);
 
             // Thinking wasn't done yet
             if (thinkIndex < 0)
-                return new(OperationResult.StillThinking, new(CommandType.Think, Text: reply));
+                return new(OperationResult.StillThinking, new(CommandType.Think, Text: TrimPartialTag(reply)));
 
-            reply = reply[(thinkIndex + EndThink.Length)..];
+            reply = reply[(thinkIndex + thinkEndTag.Length)..];
         }
 
+        // decide.prompt's grammar ends every tool call with "\n".
+        bool terminated = reply.EndsWith('\n');
+
         reply = reply.Trim();
+
+        // Cut off after </think>: discard the chunk and retry
+        if (!terminated && reply is not ("ask" or "answer"))
+            return new(OperationResult.ParsingFailure, null);
 
         if (reply.Length == 0 || reply.Contains('\n'))
             return new(OperationResult.ParsingFailure, null);
@@ -80,7 +98,7 @@ public static class AgentTaskParser {
                     => new(OperationResult.Ok, new(CommandType.Rename, renameId, 0, name)),
 
             _ => new(OperationResult.ParsingFailure, null)
-    };
+        };
     }
 
     private static string? Unquote(string name) {

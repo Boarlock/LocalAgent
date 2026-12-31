@@ -10,6 +10,7 @@ public partial class MainPage : ContentPage {
     public bool PromptingAvailable
         => IsNotWorking && LoadedSuccessfully && _app.Initialized ||
         LoadedSuccessfully && _app.Initialized && _app.WaitingForUser;
+
     public bool IsNotWorking
         => !IsWorking;
 
@@ -64,9 +65,6 @@ public partial class MainPage : ContentPage {
     }
 
     public void OnCancel(object? sender, EventArgs e) => _app.Cancel();
-
-    public async void OnLoadQwen35_2B(object? sender, EventArgs e)
-        => await OnLoadModel(ModelCatalog.Qwen35_2B);
 
     public async void OnLoadQwen35_4B(object? sender, EventArgs e)
         => await OnLoadModel(ModelCatalog.Qwen35_4B);
@@ -138,7 +136,7 @@ public partial class MainPage : ContentPage {
 
         IsWorking = true;
 
-        try {
+        var result = await Guard.RunAsync(async () => {
 
             string prompt = Prompt.Text;
 
@@ -154,22 +152,27 @@ public partial class MainPage : ContentPage {
                     Output = update.Output;
             });
 
-            bool started = await _app.TaskStartRequest(prompt, progress);
-            Status = started ? "Finished task" : "Task not started";
-        }
-        catch (System.OperationCanceledException) {
+            if (await _app.TaskStartRequest(prompt, progress)) {
+
+                Status = "Finished task";
+                return OperationResult.Ok;
+            }
+
+            // Don't record not started
+            return OperationResult.NotStarted;
+            
+        }, _ => {
+
+            IsWorking = false;
+        });
+
+        if (result == OperationResult.Cancelled) {
 
             Status = "Task cancelled";
             return;
         }
-        catch (System.Exception ex) {
 
-            Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
-        }
-        finally {
-
-            IsWorking = false;
-        }
+        Status = $"Task failed: {ex.GetType().Name}: {ex.Message}";
     }
 
     private bool SetProperty<T>(

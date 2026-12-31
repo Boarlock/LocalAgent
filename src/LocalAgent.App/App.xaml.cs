@@ -4,8 +4,6 @@ namespace LocalAgent.App;
 
 public partial class App : Application {
 
-    public AgentJob? Job { get; private set; }
-
     public Task<bool> LoadModelRequest(ModelEntry modelEntry)
         => StartJob(token => _link.LoadModel(modelEntry, token));
 
@@ -54,8 +52,9 @@ public partial class App : Application {
     private readonly ModelLink _link;
 
     private AgentTask? _currentTask;
-    private TaskCompletionSource<string>? _userResponse;
+    private AgentJob? _job;
 
+    private TaskCompletionSource<string>? _userResponse;
 
     private readonly string _appRootPath = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
 
@@ -83,6 +82,12 @@ public partial class App : Application {
 
         get => _waitingForUser;
         private set => SetProperty(ref _waitingForUser, value);
+    }
+
+    public AgentJob? Job {
+
+        get => _job;
+        private set => SetProperty(ref _job, value);
     }
 
     public App() {

@@ -11,15 +11,18 @@ namespace LocalAgent.App;
     ForegroundServiceType = ForegroundService.TypeSpecialUse)]
 public class AgentService : Service {
 
-    private const string Channel = "agent";
+    public AgentService() {
 
+        _app = (App)MauiApp.Current!;
+    }
+
+    private readonly App _app;
+
+    private const string Channel = "agent";
     private PowerManager.WakeLock? _wakeLock;
 
     public override IBinder? OnBind(Intent? intent)
         => null;
-
-    private static App CurrentApp
-        => (App)Microsoft.Maui.Controls.Application.Current!;
 
     public override StartCommandResult OnStartCommand(
         Intent? intent,
@@ -59,7 +62,7 @@ public class AgentService : Service {
 
         try {
 
-            if (CurrentApp.Job is { } job)
+            if (_app.Job is { } job)
                 await job.RunAsync();
         }
         finally { StopSelf(startId); }
@@ -67,7 +70,7 @@ public class AgentService : Service {
 
     public override void OnDestroy() {
 
-        CurrentApp.Job?.Cancel();
+        _app.Job?.Cancel();
 
         if (_wakeLock?.IsHeld == true)
             _wakeLock.Release();
