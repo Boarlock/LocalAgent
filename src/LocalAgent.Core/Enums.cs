@@ -55,6 +55,7 @@ public enum OperationResult {
 
     Ok,
     NotStarted,
+    InProgress,
 
     DecodingFailed,
     ContextOverflow,
@@ -64,6 +65,7 @@ public enum OperationResult {
     InvalidURI,
     ParsingFailure,
 
+    NotLoaded,
     NotFound,
     AlreadyExists,
     NotAFile,
@@ -91,6 +93,10 @@ public enum OperationResult {
     OutOfMemory,
     IoError,
     GeneralFailure,
+    InvalidData,
+    ContentResolverUnavailable,
+    MainActivityUnavailable,
+    GrammarUnexpected,
 
     StillThinking,
     TooManyThinkingAttempts

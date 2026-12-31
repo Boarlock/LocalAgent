@@ -22,6 +22,7 @@ public class MainActivity : MauiAppCompatActivity {
     private TaskCompletionSource<bool>? _source;
     private const int PermissionRequestCode = 1001;
 
+    // Don't need to wrap any of these methods in Guards, low chance of throwing
     public async Task<bool> RequestPermissionAsync() {
 
         if (!_lock.Wait(0))

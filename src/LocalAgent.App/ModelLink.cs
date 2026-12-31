@@ -30,17 +30,17 @@ public sealed class ModelLink(App app) {
 
     public async Task LoadModel(
         ModelEntry modelEntry,
-        CancellationToken cancellationToken) {
+        CancellationToken token) {
 
         string modelPath = Path.Combine(_app.ModelDir, modelEntry.FileName);
 
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
-            throw new FileNotFoundException("GGUF model file was not found.", modelPath);
+            throw new AgentTaskException(OperationResult.NotFound);
 
         if (new FileInfo(modelPath).Length != modelEntry.SizeBytes)
-            throw new InvalidDataException("Model file size doesn't match the catalog. Download it again.");
+            throw new AgentTaskException(OperationResult.InvalidData);
 
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(token);
 
         try {
 
@@ -58,11 +58,11 @@ public sealed class ModelLink(App app) {
 
             try {
 
-                weights = await LLamaWeights.LoadFromFileAsync(parameters, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
+                weights = await LLamaWeights.LoadFromFileAsync(parameters, token);
+                token.ThrowIfCancellationRequested();
 
                 var executor = new StatelessExecutor(weights, parameters);
-                cancellationToken.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
 
                 _executor = executor;
                 _weights = weights;
@@ -85,7 +85,7 @@ public sealed class ModelLink(App app) {
         bool special = true) {
 
         LLamaWeights? weights = Volatile.Read(ref _weights)
-            ?? throw new InvalidOperationException("Model is not loaded.");
+            ?? throw new AgentTaskException(OperationResult.NotLoaded);
 
         return weights.Tokenize(
             text,
@@ -102,7 +102,7 @@ public sealed class ModelLink(App app) {
         ArgumentOutOfRangeException.ThrowIfNegative(tokenLimit);
 
         LLamaWeights weights = Volatile.Read(ref _weights)
-            ?? throw new InvalidOperationException("Model is not loaded.");
+            ?? throw new AgentTaskException(OperationResult.NotLoaded);
 
         ReadOnlySpan<char> span = text.AsSpan();
 
@@ -188,7 +188,7 @@ public sealed class ModelLink(App app) {
         var result = await Guard<string>.RunAsync(async () => {
 
             var executor = _executor
-                ?? throw new InvalidOperationException("Model is not loaded");
+                ?? throw new AgentTaskException(OperationResult.NotLoaded);
 
             using var sampler = new DefaultSamplingPipeline {
 
@@ -229,9 +229,11 @@ public sealed class ModelLink(App app) {
             _gate.Release();
         });
 
-        // LLamaSharp throws decode error for cancels
-        if (result.Result is OperationResult.DecodingFailed)
-            throw new OperationCanceledException(token);
+        // LLamaSharp throws a decode error for cancels
+        token.ThrowIfCancellationRequested();
+
+        if (result.Result is not OperationResult.Ok)
+            throw new AgentTaskException(result.Result);
 
         return result.Value;
     }

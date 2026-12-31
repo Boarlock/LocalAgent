@@ -58,6 +58,7 @@ public class AgentService : Service {
         return StartCommandResult.NotSticky;
     }
 
+    // No need to wrap, Guards are handled at end points already
     private async Task RunJobAsync(int startId) {
 
         try {

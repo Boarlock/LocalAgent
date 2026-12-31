@@ -22,9 +22,9 @@ public static class AgentTaskDocumentCacher {
 
         documents.Clear(clearRestoredEntries);
 
-        var context = Android.App.Application.Context;
+        var context = AndroidApp.Context;
         var resolver = context.ContentResolver
-            ?? throw new InvalidOperationException("ContentResolver unavailable.");
+            ?? throw new AgentTaskException(OperationResult.ContentResolverUnavailable);
 
         Dictionary<string, int> rootNamesSeen = [];
 

@@ -107,10 +107,11 @@ public sealed class AgentDocumentIndex<TUri>
     public string GetIds(GrammarType type) {
 
         Func<AgentDocument<TUri>, bool> match = type switch {
+
             GrammarType.Files => d => d.Type != DirectoryType,
             GrammarType.Dirs => d => d.Type == DirectoryType,
             GrammarType.Items => d => !RootIds.Contains(d.Id),
-            _ => throw new InvalidOperationException("Grammar type unexpected.")
+            _ => throw new AgentTaskException(OperationResult.GrammarUnexpected)
         };
 
         string joined = string.Join(" | ", DocumentById.Values

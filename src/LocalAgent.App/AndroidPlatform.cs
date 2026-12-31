@@ -5,5 +5,5 @@ public static class AndroidPlatform {
 
     public static MainActivity Activity
         => Platform.CurrentActivity as MainActivity
-            ?? throw new InvalidOperationException("MainActivity is unavailable");
+            ?? throw new AgentTaskException(OperationResult.MainActivityUnavailable);
 }

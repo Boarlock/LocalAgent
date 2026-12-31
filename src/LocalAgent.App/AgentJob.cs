@@ -9,9 +9,11 @@ public sealed class AgentJob(Func<CancellationToken, Task> work) {
 
     public Task Completion
         => _done.Task;
+
     public void Cancel()
         => _cts.Cancel();
 
+    // No need to convert to Guard or log, OnLoadModel and OnSubmitData handle those
     public async Task RunAsync() {
 
         try {

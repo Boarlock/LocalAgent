@@ -80,30 +80,29 @@ public partial class MainPage : ContentPage {
         IsWorking = true;
         LoadedSuccessfully = false;
         Status = "Loading model…";
+        OperationResult result;
 
         try {
 
-            var result = await _app.LoadModelRequest(modelEntry);
+            result = await Guard.RunAsync(async () => {
 
-            if (!result)
-                throw new InvalidOperationException("Could not load model or prompt.");
+                return await _app.LoadModelRequest(modelEntry);
 
-            Status = "Loaded successfully";
+            }, _ => {
+
+                IsWorking = false;
+            });
+
             LoadedSuccessfully = true;
         }
-        catch (System.OperationCanceledException) {
+        catch (System.OperationCanceledException) { result = OperationResult.Cancelled; }
 
-            Status = "Load cancelled";
-            return;
-        }
-        catch (System.Exception ex) {
+        Status = result switch {
 
-            Status = $"Model load failed: {ex.GetType().Name}: {ex.Message}\n{DiagnoseModelPath(modelEntry)}";
-        }
-        finally {
-
-            IsWorking = false;
-        }
+            OperationResult.Ok => "Loaded successfully",
+            OperationResult.Cancelled => "Loading cancelled",
+            _ => $"Loading failed: {result}"
+        };
     }
 
     public async void OnSubmitData(object? sender, EventArgs e) {
@@ -135,32 +134,36 @@ public partial class MainPage : ContentPage {
         }
 
         IsWorking = true;
+        OperationResult result;
 
-        var result = await Guard.RunAsync(async () => {
+        try {
 
-            string prompt = Prompt.Text;
+            result = await Guard.RunAsync(async () => {
 
-            Output = "";
-            Prompt.Text = "";
+                string prompt = Prompt.Text;
 
-            var progress = new Progress<AgentUpdate>(update => {
+                Output = "";
+                Prompt.Text = "";
 
-                if (update.Status is not null)
-                    Status = update.Status;
+                var progress = new Progress<AgentUpdate>(update => {
 
-                if (update.Output is not null)
-                    Output = update.Output;
+                    if (update.Status is not null)
+                        Status = update.Status;
+
+                    if (update.Output is not null)
+                        Output = update.Output;
+                });
+
+                return await _app.TaskStartRequest(prompt, progress);
+
+            }, _ => {
+
+                IsWorking = false;
             });
 
-            if (await _app.TaskStartRequest(prompt, progress))
-                return OperationResult.Ok;
-
-            return OperationResult.NotStarted;
-            
-        }, _ => {
-
-            IsWorking = false;
-        });
+        }
+        // Guard lets Cancelled and OOM fall through
+        catch (System.OperationCanceledException) { result = OperationResult.Cancelled; }
 
         Status = result switch {
 

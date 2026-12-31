@@ -56,25 +56,29 @@ public static class AppInitializer {
 
     private static async Task<string?> ReadAssetAsync(string fileName) {
 
-        try {
+        var result = await Guard<string?>.RunAsync(async () => {
 
             using Stream stream = await FileSystem.OpenAppPackageFileAsync(fileName);
             using StreamReader reader = new(stream);
             string text = await reader.ReadToEndAsync();
 
-            return string.IsNullOrWhiteSpace(text) ? null : text;
-        }
-        catch (System.Exception ex) {
+            if (string.IsNullOrWhiteSpace(text))
+                throw new AgentTaskException(OperationResult.DecodingFailed);
 
-            Debug.WriteLine($"Error reading {fileName}: {ex}");
-            return null;
-        }
+            return text;
+        });
+
+        if (result.Result is OperationResult.Ok)
+            return result.Value;
+
+        DebugLog.Transcript(App.AppId, "INITIALIZER", "READ FAIL", $"File Name: {fileName}|{result}");
+        return null;
     }
 
     // Rounding is deliberate, this follows AOSP memory-limiter configuration
     private static int GetTotalMemoryInGigabytes() {
 
-        var context = Android.App.Application.Context;
+        var context = AndroidApp.Context;
         using var activityManager = (ActivityManager?)context.GetSystemService(Context.ActivityService);
         using var memInfo = new ActivityManager.MemoryInfo();
 

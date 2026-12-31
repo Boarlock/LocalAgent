@@ -569,16 +569,17 @@ public static class AgentTaskTools {
 
     private static void TryDeleteLocal(string path) {
 
-        try {
+        var result = Guard.Run(() => {
 
             if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
             else
                 File.Delete(path);
-        }
-        catch (System.Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) {
 
-            System.Diagnostics.Debug.WriteLine($"Cleanup failed: {ex.Message}");
-        }
+            return OperationResult.Ok;
+        });
+
+        if (result is not OperationResult.Ok)
+            DebugLog.Transcript(App.AppId, "TASKTOOLS", "DELETE FAIL", result.ToString());
     }
 }

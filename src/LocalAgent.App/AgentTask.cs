@@ -55,17 +55,14 @@ public sealed class AgentTask {
         var result = Guard.Run(() => {
 
             AgentTaskDocumentCacher.CacheEnumeratedDirectories(_documents, clearRestoredEntries);
+            DebugLog.Transcript(Id, "CACHING", "OK", string.Empty);
             return OperationResult.Ok;
         });
 
-        if (result is OperationResult.Ok) {
+        _cacheIncomplete = result is not OperationResult.Ok;
 
+        if (_cacheIncomplete)
             DebugLog.Transcript(Id, "CACHING", "FAIL", result.ToString());
-            return;
-        }
-
-        _cacheIncomplete = true;
-        DebugLog.Transcript(Id, "CACHING", "FAIL", result.ToString());
     }
 
     private async Task<OperationResult> PerformToolCall(AgentTaskCall call) {
@@ -131,7 +128,7 @@ public sealed class AgentTask {
                     StatesEnum.Answer => await Answer(),
                     StatesEnum.Ask => await Ask(),
                     StatesEnum.Resolve => await Resolve(),
-                    _ => StatesEnum.Done
+                    _ => throw new AgentTaskException(OperationResult.GeneralFailure)
                 };
                 
                 if (_stillThinking >= 3 || _parsingFailure >= 3)

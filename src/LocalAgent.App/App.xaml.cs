@@ -6,15 +6,15 @@ public partial class App : Application {
 
     public static readonly Guid AppId = new(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-    public Task<bool> LoadModelRequest(ModelEntry modelEntry)
+    public Task<OperationResult> LoadModelRequest(ModelEntry modelEntry)
         => StartJob(token => _link.LoadModel(modelEntry, token));
 
-    public Task<bool> TaskStartRequest(
+    public Task<OperationResult> TaskStartRequest(
         string userPrompt,
         IProgress<AgentUpdate> progress) {
 
         if (_link.Loaded is null)
-            return Task.FromResult(false);
+            return Task.FromResult(OperationResult.InProgress);
 
         _currentTask = new AgentTask(this, userPrompt, progress);
         return StartJob(token => _currentTask.StartTask(token));
@@ -29,6 +29,7 @@ public partial class App : Application {
         IProgress<AgentUpdate> progress)
         => await _link.GenerateAsync(modelPrompt, temperature, maxTokens, grammar, token, progress);
 
+    // No need to wrap in Guard, can't really throw
     public async Task<string> PromptUserRequest(CancellationToken token) {
 
         _userResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,7 +59,7 @@ public partial class App : Application {
 
     private TaskCompletionSource<string>? _userResponse;
 
-    private readonly string _appRootPath = Android.App.Application.Context.GetExternalFilesDir(null)!.AbsolutePath;
+    private readonly string _appRootPath = AndroidApp.Context.GetExternalFilesDir(null)!.AbsolutePath;
 
     public readonly string ModelDir;
     public readonly string RestoreDir;
@@ -138,19 +139,19 @@ public partial class App : Application {
         DebugLog.Transcript(AppId, "APP", "INITIALIZATION FAIL", result.ToString());
     }
 
-    private async Task<bool> StartJob(
+    private async Task<OperationResult> StartJob(
         Func<CancellationToken,
         Task> work) {
 
         // Busy / Ignored
         if (Job is not null)
-            return false;
+            return OperationResult.NotStarted;
 
         var job = Job = new AgentJob(work);
 
-        var result = await Guard.RunAsync(async () => {
+        return await Guard.RunAsync(async () => {
 
-            var context = Android.App.Application.Context;
+            var context = AndroidApp.Context;
             context.StartForegroundService(new Android.Content.Intent(context, typeof(AgentService)));
 
             await job.Completion;
@@ -159,11 +160,6 @@ public partial class App : Application {
 
             Job = null;
         });
-
-        if (result is OperationResult.Ok)
-            return true;
-
-        return false;
     }
 
     private bool SetProperty<T>(

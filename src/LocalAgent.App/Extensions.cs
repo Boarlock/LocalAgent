@@ -32,6 +32,10 @@ public static class ExceptionExtensions {
     public static OperationResult GetOperationResult(this System.Exception ex)
         => ex switch {
 
+            // AgentTaskException
+            AgentTaskException agent
+                => agent.Result,
+
             // LLamaSharp errors
             LLama.Exceptions.LLamaDecodeError
                 => OperationResult.DecodingFailed,

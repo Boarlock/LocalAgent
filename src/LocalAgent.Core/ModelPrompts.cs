@@ -29,7 +29,7 @@ public sealed class ModelPrompts {
         string? thinkContinuation = null) {
 
         if (string.IsNullOrEmpty(_systemPrompt))
-            throw new InvalidOperationException("Model prompt is not loaded");
+            throw new AgentTaskException(OperationResult.NotLoaded);
 
         var sb = new StringBuilder();
         var phasePrompt = _phaseByType[state];
