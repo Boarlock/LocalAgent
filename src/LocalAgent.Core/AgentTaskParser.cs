@@ -12,8 +12,10 @@ public static class AgentTaskParser {
             int thinkIndex = reply.IndexOf(EndThink, StringComparison.Ordinal);
 
             // Thinking wasn't done yet
-            if (thinkIndex < 0)
-                return new(OperationResult.StillThinking, null);
+            if (thinkIndex < 0) {
+
+                return new(OperationResult.StillThinking, new(CommandType.Think, Text: reply));
+            }
 
             reply = reply[(thinkIndex + EndThink.Length)..];
         }
@@ -38,7 +40,7 @@ public static class AgentTaskParser {
 
             // Thinking wasn't done yet
             if (thinkIndex < 0)
-                return new(OperationResult.StillThinking, null);
+                return new(OperationResult.StillThinking, new(CommandType.Think, Text: reply));
 
             reply = reply[(thinkIndex + EndThink.Length)..];
         }

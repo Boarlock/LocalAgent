@@ -25,7 +25,8 @@ public sealed class ModelPrompts {
     public static (string Prompt, string? Grammar) GenerateModelMessage(
         StatesEnum state,
         string prompt,
-        bool enableThinking) {
+        bool enableThinking,
+        string? thinkContinuation = null) {
 
         if (string.IsNullOrEmpty(_systemPrompt))
             throw new InvalidOperationException("Model prompt is not loaded");
@@ -46,9 +47,14 @@ public sealed class ModelPrompts {
         // Assistant turn
         sb.Append(ImStart).Append(AssistantRole).Append('\n');
 
-        sb.Append(enableThinking
+        if (thinkContinuation != null)
+            sb.Append("<think>\n").Append(thinkContinuation);
+        else {
+
+            sb.Append(enableThinking
                 ? "<think>\n"
                 : "<think>\n\n</think>\n\n");
+        }
 
         string? grammar = phasePrompt.Grammar;
 

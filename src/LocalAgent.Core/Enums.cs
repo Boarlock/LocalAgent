@@ -12,7 +12,8 @@ public enum CommandType {
     Read,
     Rename,
     Move,
-    Delete
+    Delete,
+    Think
 }
 
 public enum GrammarType {
@@ -92,6 +93,7 @@ public enum OperationResult {
     IoError,
     GeneralFailure,
 
-    StillThinking
+    StillThinking,
+    TooManyThinkingAttempts
 }
 

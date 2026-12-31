@@ -21,6 +21,9 @@ public sealed class AgentTask {
     private string _qa = "";
     private OperationOutcome<string?> _readFile;
     private bool _retry;
+    private int _stillThinking;
+    private int _parsingFailure;
+    private string? _thinkContinuation;
 
     public AgentTask(
         App app,
@@ -85,7 +88,7 @@ public sealed class AgentTask {
                 result = await AgentTaskTools.CreateDirectory(_documents, call.DirId, call.Text!, _token);
                 break;
             default:
-                throw new InvalidOperationException($"Unexpected command type: {call.Type}");
+                throw new AgentTaskException(OperationResult.GeneralFailure);
         };
 
         if (result is OperationResult.PartialSuccess) {
@@ -125,9 +128,12 @@ public sealed class AgentTask {
                     StatesEnum.Resolve => await Resolve(),
 
                     StatesEnum.Cancel => throw new OperationCanceledException(),
-                    StatesEnum.Fail => throw new InvalidOperationException(),
-                    _ => throw new InvalidOperationException()
+                    _ => throw new AgentTaskException(OperationResult.GeneralFailure) // Covers StatesEnum.Fail
                 };
+
+                if (_stillThinking >= 3 ||
+                    _parsingFailure >= 3)
+                    throw new AgentTaskException(OperationResult.TooManyThinkingAttempts);
 
                 Go(next);
             }
@@ -231,7 +237,8 @@ public sealed class AgentTask {
         var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Decide,
             prompt: turn,
-            enableThinking: true);
+            enableThinking: true,
+            _thinkContinuation);
 
         // Constrain tokens with grammar
         grammar = grammar?
@@ -260,14 +267,24 @@ public sealed class AgentTask {
             reply: reply,
             thinking: true);
 
-        // Mainly thinking wasn't done yet, retry ensures new response with variety
+        if (parsedCall.Result is OperationResult.StillThinking) {
+
+            _stillThinking++;
+            _thinkContinuation += parsedCall.Value!.Text;
+            return StatesEnum.Decide;
+        }
+
         if (parsedCall.Value is null) {
 
             _retry = true;
+            _parsingFailure++;
             return StatesEnum.Decide;
         }
 
         _retry = false;
+        _stillThinking = 0;
+        _parsingFailure = 0;
+        _thinkContinuation = null;
 
         if (parsedCall.Value.Type is CommandType.Ask or CommandType.Answer)
             return (StatesEnum)parsedCall.Value.Type;
@@ -340,7 +357,8 @@ public sealed class AgentTask {
         var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
             state: StatesEnum.Resolve,
             prompt: turn,
-            enableThinking: true);
+            enableThinking: true,
+            _thinkContinuation);
 
         DebugLog.Transcript(Id, "RESOLVE", "PROMPT", modelPrompt);
 
@@ -363,12 +381,24 @@ public sealed class AgentTask {
             reply: reply2,
             thinking: true);
 
-        // Mainly thinking wasn't done yet, retry ensures new response with variety
+        if (parsedCall.Result is OperationResult.StillThinking) {
+
+            _stillThinking++;
+            _thinkContinuation += parsedCall.Value!.Text;
+            return StatesEnum.Resolve;
+        }
+
         if (parsedCall.Value is null) {
 
             _retry = true;
+            _parsingFailure++;
             return StatesEnum.Resolve;
         }
+
+        _retry = false;
+        _stillThinking = 0;
+        _parsingFailure = 0;
+        _thinkContinuation = null;
 
         // Clarification not provided, this exits the task
         if (parsedCall.Value.Type is CommandType.Cancel)
