@@ -25,7 +25,7 @@ public static class DebugLog {
             if (length > 0 && start + length < text.Length && char.IsHighSurrogate(text[start + length - 1]) && char.IsLowSurrogate(text[start + length]))
                 length--;
 
-            Android.Util.Log.Info("luna", $"TASK={taskId:N} {phase} {kind} [offset={start}]\n{text.Substring(start, length)}");
+            Android.Util.Log.Info("luna", $"TASK: {taskId:N} PHASE: {phase} KIND: {kind} [offset={start}]\n{text.Substring(start, length)}");
             start += length;
         }
     }

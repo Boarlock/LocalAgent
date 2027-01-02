@@ -66,6 +66,9 @@ public partial class MainPage : ContentPage {
 
     public void OnCancel(object? sender, EventArgs e) => _app.Cancel();
 
+    public async void OnLoadNanbeige43_3B(object? sender, EventArgs e)
+        => await OnLoadModel(ModelCatalog.Nanbeige43_3B);
+
     public async void OnLoadQwen35_4B(object? sender, EventArgs e)
         => await OnLoadModel(ModelCatalog.Qwen35_4B);
 
@@ -86,7 +89,16 @@ public partial class MainPage : ContentPage {
 
             result = await Guard.RunAsync(async () => {
 
-                return await _app.LoadModelRequest(modelEntry);
+                var progress = new Progress<AgentUpdate>(update => {
+
+                    if (update.Status is not null)
+                        Status = update.Status;
+
+                    if (update.Output is not null)
+                        Output = update.Output;
+                });
+
+                return await _app.LoadModelRequest(modelEntry, progress);
 
             }, _ => {
 

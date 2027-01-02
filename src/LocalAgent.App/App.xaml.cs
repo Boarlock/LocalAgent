@@ -6,8 +6,10 @@ public partial class App : Application {
 
     public static readonly Guid AppId = new(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-    public Task<OperationResult> LoadModelRequest(ModelEntry modelEntry)
-        => StartJob(token => _link.LoadModel(modelEntry, token));
+    public Task<OperationResult> LoadModelRequest(
+        ModelEntry modelEntry,
+        IProgress<AgentUpdate> progress)
+        => StartJob(token => _link.LoadModel(modelEntry, progress, token));
 
     public Task<OperationResult> TaskStartRequest(
         string userPrompt,

@@ -1,4 +1,3 @@
-
 using LocalAgent.App;
 
 namespace LocalAgent.Core;
@@ -11,38 +10,12 @@ public static class ModelCatalog {
 
             int totalMem = DeviceInfo.TotalMemory;
 
-            switch (totalMem) { 
+            return totalMem switch {
 
-            case 5:
-                return Qwen35_4B;
-            case 6:
-                return Qwen35_4B;
-            case 7:
-                return Qwen35_4B;
-            case 8:
-                return Qwen35_4B;
-            case 9:
-                return Qwen35_4B;
-            case 10:
-                return Qwen35_4B;
-            case 11:
-                return Qwen35_4B;
-            case 12:
-                return Qwen35_9B;
-            case 13:
-                return Qwen35_9B;
-            case 14:
-                return Qwen35_9B;
-            case 15:
-                return Qwen35_9B;
-            case 16:
-                return Qwen35_9B;
-            default:
-                if (totalMem < 5) // Either not set or very low, no recommendation
-                    return null;
-                else
-                    return Qwen35_9B;
-            }
+                < 7 => null,
+                <= 11 => Nanbeige43_3B,
+                _ => Qwen35_9B
+            };
         }
     }
 
@@ -51,65 +24,63 @@ public static class ModelCatalog {
 
         int totalMem = DeviceInfo.TotalMemory;
 
-        if (modelId == Qwen35_4B.Id) {
+        if (modelId == Nanbeige43_3B.Id)
+            return totalMem switch {
 
-            switch (totalMem) {
+                < 7 => 0,
+                7 => 8192,
+                8 => 16384,
+                9 => 24576,
+                10 => 32768,
+                11 => 40960,
+                12 => 49152,
+                13 => 57344,
+                14 => 65536,
+                15 => 65536,
+                _ => 65536
+            };
 
-                case 5:
-                    return 8192;
-                case 6:
-                    return 16384;
-                case 7:
-                    return 32768;
-                case 8:
-                    return 32768;
-                case 9:
-                    return 65536;
-                case 10:
-                    return 65536;
-                case 11:
-                    return 65536;
-                case 12:
-                    return 65536;
-                case 13:
-                    return 65536;
-                case 14:
-                    return 65536;
-                case 15:
-                    return 65536;
-                case 16:
-                    return 65536;
-                default:
-                    if (totalMem < 5)
-                        return 0;
-                    else
-                        return 65536;
-            }
-        }
-        else if (modelId == Qwen35_9B.Id) {
+        if (modelId == Qwen35_4B.Id)
+            return totalMem switch {
 
-            switch (totalMem) {
+                < 7 => 0,
+                7 => 20480,
+                8 => 36864,
+                9 => 53248,
+                10 => 65536,
+                11 => 65536,
+                12 => 65536,
+                13 => 65536,
+                14 => 65536,
+                15 => 65536,
+                _ => 65536
+            };
 
-                case 12:
-                    return 32768;
-                case 13:
-                    return 65536;
-                case 14:
-                    return 65536;
-                case 15:
-                    return 65536;
-                case 16:
-                    return 65536;
-                default:
-                    if (totalMem < 12)
-                        return 0;
-                    else
-                        return 65536;
-            }
-        }
+        if (modelId == Qwen35_9B.Id)
+            return totalMem switch {
+
+                < 12 => 0,
+                12 => 12288,
+                13 => 28672,
+                14 => 45056,
+                15 => 61440,
+                _ => 65536
+            };
 
         return 0;
     }
+
+    // Looped architecture: 22 full-attention layers run twice per token, and each pass keeps its own KV cache
+    // Q8_0 stores each block of 32 values in 34 bytes (1.0625 bytes per value)
+    // Formula used: KV bytes/token = 2 (K and V) x layers x loops x KV heads x head dimension x 34 / 32
+
+    // 2 x 22 x 2 x 8 x 128 x 34 / 32 = 95,744 bytes/token
+    public static readonly ModelEntry Nanbeige43_3B = new(
+        Id: "nanbeige_43_3b_q4km",
+        FileName: "NanbeiGe4.3-3B-Q4_K_M.gguf",
+        Url: new Uri("https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF/resolve/c7c67e71910e2bcd363d05d8808c155c9c72cea7/Nanbeige4.3-3B-Q4_K_M.gguf"),
+        SizeBytes: 2_793_675_360,
+        Sha256: "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8");
 
     // Hybrid architecture, doesn't store a conventional full-attention KV cache for every transformer layer
     // Formula used: KV bytes/token = 2 x full-attention layers x KV heads x head dimension x 2

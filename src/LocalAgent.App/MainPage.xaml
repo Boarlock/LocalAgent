@@ -8,6 +8,12 @@
         <VerticalStackLayout
             Padding="24"
             Spacing="16">
+
+            <Button
+                Text="Load Nanbeige4.3-3B"
+                FontFamily="RobotoRegular"
+                Clicked="OnLoadNanbeige43_3B"
+                IsEnabled="{Binding IsNotWorking}" />
         
             <Button
                 Text="Load Qwen3.5-4B"

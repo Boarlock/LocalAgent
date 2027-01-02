@@ -30,6 +30,7 @@ public sealed class ModelLink(App app) {
 
     public async Task LoadModel(
         ModelEntry modelEntry,
+        IProgress<AgentUpdate> progress,
         CancellationToken token) {
 
         string modelPath = Path.Combine(_app.ModelDir, modelEntry.FileName);
@@ -48,10 +49,12 @@ public sealed class ModelLink(App app) {
 
             var parameters = new ModelParams(modelPath) {
 
-                ContextSize = ModelCatalog.ContextSize(modelEntry.Id),
+                ContextSize = 4096, // Temporary for testing
                 GpuLayerCount = 0, // Android CPU backend runs layers on CPU
                 Threads = 4,       // Might be modified later
-                BatchThreads = 4   // Used for reading the prompt
+                BatchThreads = 4,   // Used for reading the prompt
+                TypeK = GGMLType.GGML_TYPE_Q5_1, // For Q4KM Nanbeige, Q5_1 is used for the KV cache
+                TypeV = GGMLType.GGML_TYPE_Q5_1
             };
 
             LLamaWeights? weights = null;
@@ -67,6 +70,21 @@ public sealed class ModelLink(App app) {
                 _executor = executor;
                 _weights = weights;
                 _loaded = modelEntry;
+
+                string report = $"""
+                    Model: {modelEntry.FileName}
+                    Device Memory: {DeviceInfo.TotalMemory} GB
+                    Context Size: {parameters.ContextSize} tokens
+                    Threads: {parameters.Threads}
+                    Batch Threads: {parameters.BatchThreads}
+                    Batch / ubatch: {parameters.BatchSize} / {parameters.UBatchSize}
+                    GPU Layers: {parameters.GpuLayerCount}
+                    KV typex: {parameters.TypeK?.ToString() ?? "default"} / {parameters.TypeV?.ToString() ?? "default"}
+                    Template: {weights.Metadata.GetValueOrDefault("tokenizer.chat_template", "unknown")}
+                    """;
+
+                progress.Report(new AgentUpdate(Output: report));
+                DebugLog.Transcript(App.AppId, "MODELLINK", "LOAD", report);
             }
             catch {
 
@@ -78,6 +96,76 @@ public sealed class ModelLink(App app) {
 
             _gate.Release();
         }
+    }
+
+    public async Task<string?> GenerateAsync(
+        string prompt,
+        float temperature,
+        int maxTokens,
+        string? grammar,
+        CancellationToken token,
+        IProgress<AgentUpdate> progress) {
+
+        await _gate.WaitAsync(token);
+
+        // Abort callback condition
+        AbortCallback abort = _
+            => token.IsCancellationRequested;
+
+        var result = await Guard<string>.RunAsync(async () => {
+
+            var executor = _executor
+                ?? throw OperationResult.NotLoaded.ToException(token);
+
+            using var sampler = new DefaultSamplingPipeline {
+
+                Temperature = 1.0f,
+                TopP = 0.95f,
+                TopK = 20,
+
+                Grammar = grammar is null
+                    ? null
+                    : new Grammar(grammar, "root")
+            };
+
+            var options = new InferenceParams {
+
+                MaxTokens = maxTokens,
+                SamplingPipeline = sampler
+            };
+
+            var output = new StringBuilder();
+            await using var pieces = executor.InferAsync(prompt, options, token).GetAsyncEnumerator(token);
+            var next = pieces.MoveNextAsync();
+
+            NativeApi.llama_set_abort_callback(
+                executor.Context.NativeHandle,
+                Marshal.GetFunctionPointerForDelegate(abort), // Memory address of delegate
+                IntPtr.Zero); // Optional data
+
+            while (await next) {
+
+                output.Append(pieces.Current);
+                progress.Report(new AgentUpdate(Output: output.ToString()));
+                next = pieces.MoveNextAsync();
+            }
+
+            token.ThrowIfCancellationRequested();
+
+            return output.ToString();
+        }, _ => {
+
+            GC.KeepAlive(abort);
+            _gate.Release();
+        });
+
+        // LLamaSharp throws a decode error for cancels
+        token.ThrowIfCancellationRequested();
+
+        if (result.Result is not OperationResult.Ok)
+            throw result.Result.ToException(token);
+
+        return result.Value;
     }
 
     public int CountTokens(
@@ -169,73 +257,6 @@ public sealed class ModelLink(App app) {
         }
 
         return span[..low];
-    }
-
-    public async Task<string?> GenerateAsync(
-        string prompt,
-        float temperature,
-        int maxTokens,
-        string? grammar,
-        CancellationToken token,
-        IProgress<AgentUpdate> progress) {
-
-        await _gate.WaitAsync(token);
-
-        // Abort callback condition
-        AbortCallback abort = _
-            => token.IsCancellationRequested;
-
-        var result = await Guard<string>.RunAsync(async () => {
-
-            var executor = _executor
-                ?? throw OperationResult.NotLoaded.ToException(token);
-
-            using var sampler = new DefaultSamplingPipeline {
-
-                Temperature = temperature,
-                Grammar = grammar is null
-                    ? null
-                    : new Grammar(grammar, "root")
-            };
-
-            var options = new InferenceParams {
-
-                MaxTokens = maxTokens,
-                SamplingPipeline = sampler
-            };
-
-            var output = new StringBuilder();
-            await using var pieces = executor.InferAsync(prompt, options, token).GetAsyncEnumerator(token);
-            var next = pieces.MoveNextAsync();
-
-            NativeApi.llama_set_abort_callback(
-                executor.Context.NativeHandle,
-                Marshal.GetFunctionPointerForDelegate(abort), // Memory address of delegate
-                IntPtr.Zero); // Optional data
-
-            while (await next) {
-
-                output.Append(pieces.Current);
-                progress.Report(new AgentUpdate(Output: output.ToString()));
-                next = pieces.MoveNextAsync();
-            }
-
-            token.ThrowIfCancellationRequested();
-
-            return output.ToString();
-        }, _ => {
-
-            GC.KeepAlive(abort);
-            _gate.Release();
-        });
-
-        // LLamaSharp throws a decode error for cancels
-        token.ThrowIfCancellationRequested();
-
-        if (result.Result is not OperationResult.Ok)
-            throw result.Result.ToException(token);
-
-        return result.Value;
     }
 
     private void Deload() {
