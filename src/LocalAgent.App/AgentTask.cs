@@ -20,7 +20,6 @@ public sealed class AgentTask {
     private AgentTaskCall? _lastCall;
     private string _log = "";
     private string _qa = "";
-    private bool _retry;
     private int _stillThinking;
     private int _parsingFailure;
     private string? _thinkContinuation;
@@ -176,7 +175,6 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0.3f + Random.Shared.NextSingle() * 0.4f,
                 maxTokens: 96,
                 grammar: null,
                 _token,
@@ -214,7 +212,6 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: 0.3f + Random.Shared.NextSingle() * 0.4f,
                 maxTokens: 512,
                 grammar: null,
                 _token,
@@ -236,10 +233,6 @@ public sealed class AgentTask {
 
         string turn = BuildTurn();
 
-        float temperature = _retry
-            ? 0.3f + Random.Shared.NextSingle() * 0.4f
-            : 0f;
-
         _progress.Report(new(Status: "Thinking..."));
 
         // Thinking enabled for testing
@@ -257,7 +250,6 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: temperature,
                 maxTokens: 1024,
                 grammar: grammar,
                 token: _token,
@@ -275,7 +267,6 @@ public sealed class AgentTask {
 
         if (parsedCall.Result is OperationResult.StillThinking) {
 
-            _retry = true;
             _stillThinking++;
             _thinkContinuation += parsedCall.Value!.Text;
             return StatesEnum.Decide;
@@ -283,12 +274,10 @@ public sealed class AgentTask {
 
         if (parsedCall.Value is null) {
 
-            _retry = true;
             _parsingFailure++;
             return StatesEnum.Decide;
         }
 
-        _retry = false;
         _stillThinking = 0;
         _parsingFailure = 0;
         _thinkContinuation = null;
@@ -342,12 +331,6 @@ public sealed class AgentTask {
 
         _log += logContext + "\n";
 
-        // Mark retry for Decide so model doesn't make same decision
-        if (toolResult is not OperationResult.Ok)
-            _retry = true;
-        else
-            _retry = false;
-
         // Reset last call, restart cycle
         _lastCall = null;
         return StatesEnum.Decide;
@@ -356,10 +339,6 @@ public sealed class AgentTask {
     private async Task<StatesEnum> Resolve() {
 
         var turn = BuildTurn();
-
-        float temperature = _retry
-            ? 0.3f + Random.Shared.NextSingle() * 0.4f
-            : 0f;
 
         // Thinking enabled for testing
         var (modelPrompt, grammar) = ModelPrompts.GenerateModelMessage(
@@ -373,7 +352,6 @@ public sealed class AgentTask {
         var outcome = await Guard<string?>.RunAsync(
             () => _app.PromptModelRequest(
                 modelPrompt: modelPrompt,
-                temperature: temperature,
                 maxTokens: 1024,
                 grammar: grammar,
                 token: _token,
@@ -391,7 +369,6 @@ public sealed class AgentTask {
 
         if (parsedCall.Result is OperationResult.StillThinking) {
 
-            _retry = true;
             _stillThinking++;
             _thinkContinuation += parsedCall.Value!.Text;
             return StatesEnum.Resolve;
@@ -399,12 +376,10 @@ public sealed class AgentTask {
 
         if (parsedCall.Value is null) {
 
-            _retry = true;
             _parsingFailure++;
             return StatesEnum.Resolve;
         }
 
-        _retry = false;
         _stillThinking = 0;
         _parsingFailure = 0;
         _thinkContinuation = null;

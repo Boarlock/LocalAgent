@@ -49,7 +49,7 @@ public sealed class ModelLink(App app) {
 
             var parameters = new ModelParams(modelPath) {
 
-                ContextSize = 4096, // Temporary for testing
+                ContextSize = ModelCatalog.ContextSize(modelEntry.Id),
                 GpuLayerCount = 0, // Android CPU backend runs layers on CPU
                 Threads = 4,       // Might be modified later
                 BatchThreads = 4,   // Used for reading the prompt
@@ -83,7 +83,6 @@ public sealed class ModelLink(App app) {
                     Template: {weights.Metadata.GetValueOrDefault("tokenizer.chat_template", "unknown")}
                     """;
 
-                progress.Report(new AgentUpdate(Output: report));
                 DebugLog.Transcript(App.AppId, "MODELLINK", "LOAD", report);
             }
             catch {
@@ -100,7 +99,6 @@ public sealed class ModelLink(App app) {
 
     public async Task<string?> GenerateAsync(
         string prompt,
-        float temperature,
         int maxTokens,
         string? grammar,
         CancellationToken token,

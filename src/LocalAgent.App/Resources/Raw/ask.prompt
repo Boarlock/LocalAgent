@@ -1,12 +1,7 @@
 === phase ===
-REQUEST: What the user wants.
-TREE: ROOT, DIR and FILE manifest, formatted as <ID>|<PATH>|<TYPE>.
-LOG: Previous tool calls and their results.
-QA: The clarification question asked and the user's answer.
-READ: Raw file text converted from read tool calls.
+Goal:
+Ask the user to clarify REQUEST.
 
-<ID>: The identification number for a ROOT, DIR, or FILE.
-<PATH>: The full path from ROOT to a DIR or FILE.
-<TYPE>: Either ROOT, DIR or FILE.
-
-Write a single, short, plain-language question to clarify what is ambiguous about REQUEST, using TREE, LOG, QA (when present) and READ (when present). Do not output IDs unless needed to disambiguate.
+Rules:
+- Write a single, short, plain-language question to clarify what is ambiguous about REQUEST, using TREE, LOG, QA (when present) and READ (when present).
+- Do not output IDs unless needed to disambiguate.

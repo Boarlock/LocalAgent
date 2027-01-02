@@ -24,12 +24,11 @@ public partial class App : Application {
 
     public async Task<string?> PromptModelRequest(
         string modelPrompt,
-        float temperature,
         int maxTokens,
         string? grammar,
         CancellationToken token,
         IProgress<AgentUpdate> progress)
-        => await _link.GenerateAsync(modelPrompt, temperature, maxTokens, grammar, token, progress);
+        => await _link.GenerateAsync(modelPrompt, maxTokens, grammar, token, progress);
 
     // No need to wrap in Guard, can't really throw
     public async Task<string> PromptUserRequest(CancellationToken token) {

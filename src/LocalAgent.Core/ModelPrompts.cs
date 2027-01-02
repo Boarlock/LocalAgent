@@ -7,8 +7,8 @@ public sealed class ModelPrompts {
     private static string? _systemPrompt;
     private static readonly Dictionary<StatesEnum, PhasePrompt> _phaseByType = [];
 
-    // Any text, then the closing tag
-    private const string ThinkGrammar = "think ::= ([^<] | \"<\" [^/] | \"</\" [^t])* \"</think>\" [\\n]*\n";
+    // Any text, then the closing tag and at most two newlines
+    private const string ThinkGrammar = "think ::= ([^<] | \"<\" [^/] | \"</\" [^t])* \"</think>\" (\"\\n\" \"\\n\"?)?\n";
 
     private const string SystemRole = "system";
     private const string UserRole = "user";
