@@ -56,6 +56,7 @@ public enum OperationResult {
     InvalidArguments,
     InvalidName,
     InvalidURI,
+    InvalidState,
     ParsingFailure,
 
     NotLoaded,
@@ -89,7 +90,6 @@ public enum OperationResult {
     InvalidData,
     ContentResolverUnavailable,
     MainActivityUnavailable,
-    GrammarUnexpected,
 
     StillThinking,
     TooManyThinkingAttempts

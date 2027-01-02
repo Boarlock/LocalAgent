@@ -1,3 +1,4 @@
+using System.Text;
 
 namespace LocalAgent.App;
 
@@ -15,6 +16,7 @@ public sealed class AgentTask {
     private bool _cacheIncomplete;
     private CancellationToken _token;
 
+    private readonly Dictionary<int, string> _readFileCache = [];
     private AgentTaskCall? _lastCall;
     private string _log = "";
     private string _qa = "";
@@ -73,10 +75,17 @@ public sealed class AgentTask {
             case CommandType.Read:
                 var outcome = await AgentTaskTools.ReadFile(_documents, call.Id, _token);
 
-                // Preserves data even if operation didn't complete successfully / interrupted read
-                _readFile += outcome.Value is { } value
-                    ? value + "\n"
-                    : string.Empty;
+                if (outcome.Value is not null) {
+
+                    _readFileCache[call.Id] = outcome.Value;
+
+                    StringBuilder sb = new();
+
+                    foreach (var value in _readFileCache.Values)
+                        sb.Append(value);
+
+                    _readFile = sb.ToString();
+                }
 
                 return outcome.Result;
             case CommandType.Delete:
@@ -298,10 +307,6 @@ public sealed class AgentTask {
         // Critical failure
         if (_lastCall is null)
             throw OperationResult.GeneralFailure.ToException(_token);
-
-        // Read is only valid if it's the last call
-        if (_lastCall.Type is not CommandType.Read)
-            _readFile = default;
 
         // Build context
         string? target = _lastCall.Id != 0

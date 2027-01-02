@@ -36,7 +36,7 @@ public static class AgentTaskTools {
             return new(check.Result, null);
 
         if (doc.Size is 0)
-            return new(OperationResult.Ok, "**EMPTY**");
+            return new(OperationResult.Ok, $"=== {doc.Path} ===\n**EMPTY**");
 
         bool isText =
             doc.Type.StartsWith("text/", StringComparison.OrdinalIgnoreCase) ||
@@ -85,12 +85,12 @@ public static class AgentTaskTools {
         if (result.Value.IsWhiteSpace())
             return result with {
 
-                Value = "**EMPTY**"
+                Value = $"=== {doc.Path} ===\n**EMPTY**"
             };
 
         return result with {
 
-            Value = $"{doc.Name}{(doc.Extension is "" ? string.Empty : "." + doc.Extension)}: {result}"
+            Value = $"=== {doc.Path} ===\n{result.Value}"
         };
     }
 

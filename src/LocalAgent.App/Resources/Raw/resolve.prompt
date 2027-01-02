@@ -3,7 +3,7 @@ REQUEST: What the user wants.
 TREE: ROOT, DIR and FILE manifest, formatted as <ID>|<PATH>|<TYPE>.
 LOG: Previous tool calls and their results.
 QA: The clarification question asked and the user's answer.
-READ: Raw read file text converted from the last read tool call.
+READ: Raw file text converted from read tool calls.
 
 <ID>: The identification number for a ROOT, DIR, or FILE.
 <PATH>: The full path from ROOT to a DIR or FILE.

@@ -104,8 +104,14 @@ public sealed class AgentDocumentIndex<TUri>
             IdByPath.ContainsKey(bare + "/");
     }
 
-    public string GetIds() 
-        => string.Join(" | ", DocumentById.Values
+    public string GetIds() {
+
+        string ids = string.Join(" | ", DocumentById.Values
             .Where(d => d.Result is OperationResult.Ok)
             .Select(d => $"\"{d.Id}\""));
+
+        return ids.Length > 0
+            ? ids
+            : throw new AgentTaskException(OperationResult.InvalidState);
+    }
 }
