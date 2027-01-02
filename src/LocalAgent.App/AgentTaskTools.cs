@@ -10,7 +10,7 @@ public static class AgentTaskTools {
 
     static AgentTaskTools() {
 
-        _app = (App)MauiApp.Current!;
+        _app = (App)MauiControlsApp.Current!;
     }
 
     private static readonly JsonSerializerOptions WriteOptions = new() {

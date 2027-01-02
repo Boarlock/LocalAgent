@@ -93,7 +93,7 @@ public partial class MainPage : ContentPage {
                 IsWorking = false;
             });
 
-            LoadedSuccessfully = true;
+            LoadedSuccessfully = result is OperationResult.Ok;
         }
         catch (System.OperationCanceledException) { result = OperationResult.Cancelled; }
 

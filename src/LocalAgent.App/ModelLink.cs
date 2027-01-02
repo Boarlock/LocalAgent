@@ -35,10 +35,10 @@ public sealed class ModelLink(App app) {
         string modelPath = Path.Combine(_app.ModelDir, modelEntry.FileName);
 
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
-            throw new AgentTaskException(OperationResult.NotFound);
+            throw OperationResult.NotFound.ToException(token);
 
         if (new FileInfo(modelPath).Length != modelEntry.SizeBytes)
-            throw new AgentTaskException(OperationResult.InvalidData);
+            throw OperationResult.InvalidData.ToException(token);
 
         await _gate.WaitAsync(token);
 
@@ -188,7 +188,7 @@ public sealed class ModelLink(App app) {
         var result = await Guard<string>.RunAsync(async () => {
 
             var executor = _executor
-                ?? throw new AgentTaskException(OperationResult.NotLoaded);
+                ?? throw OperationResult.NotLoaded.ToException(token);
 
             using var sampler = new DefaultSamplingPipeline {
 
@@ -233,7 +233,7 @@ public sealed class ModelLink(App app) {
         token.ThrowIfCancellationRequested();
 
         if (result.Result is not OperationResult.Ok)
-            throw new AgentTaskException(result.Result);
+            throw result.Result.ToException(token);
 
         return result.Value;
     }

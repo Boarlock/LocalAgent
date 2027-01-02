@@ -13,7 +13,7 @@ public class AgentService : Service {
 
     public AgentService() {
 
-        _app = (App)MauiApp.Current!;
+        _app = (App)MauiControlsApp.Current!;
     }
 
     private readonly App _app;

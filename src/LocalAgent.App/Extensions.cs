@@ -24,9 +24,11 @@ public static class ExceptionExtensions {
             or Android.OS.OperationCanceledException
             or Java.Util.Concurrent.CancellationException;
 
-    public static System.Exception ToException(this OperationResult result)
+    public static System.Exception ToException(
+        this OperationResult result,
+        CancellationToken token)
         => result is OperationResult.Cancelled
-            ? new OperationCanceledException()
+            ? new OperationCanceledException(token)
             : new AgentTaskException(result);
 
     public static OperationResult GetOperationResult(this System.Exception ex)
@@ -134,8 +136,7 @@ public static class ExceptionExtensions {
                 },
 
             // General I/O (keep after specific subclasses like FileNotFoundException)
-            Java.IO.IOException or
-            System.IO.IOException
+            Java.IO.IOException or System.IO.IOException
                 => OperationResult.IoError,
 
             _ => OperationResult.GeneralFailure

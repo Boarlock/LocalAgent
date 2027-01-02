@@ -1,4 +1,3 @@
-using System.Diagnostics;
 
 namespace LocalAgent.App;
 
@@ -90,7 +89,7 @@ public sealed class AgentTask {
                 result = await AgentTaskTools.CreateDirectory(_documents, call.DirId, call.Text!, _token);
                 break;
             default:
-                throw new AgentTaskException(OperationResult.GeneralFailure);
+                throw OperationResult.GeneralFailure.ToException(_token);
         };
 
         if (result is OperationResult.PartialSuccess) {
@@ -99,7 +98,7 @@ public sealed class AgentTask {
 
             // Caching operation failed, critical failure
             if (_cacheIncomplete)
-                throw new AgentTaskException(OperationResult.GeneralFailure);
+                throw OperationResult.GeneralFailure.ToException(_token);
 
             return OperationResult.Ok;
         }
@@ -128,7 +127,7 @@ public sealed class AgentTask {
                     StatesEnum.Answer => await Answer(),
                     StatesEnum.Ask => await Ask(),
                     StatesEnum.Resolve => await Resolve(),
-                    _ => throw new AgentTaskException(OperationResult.GeneralFailure)
+                    _ => throw OperationResult.GeneralFailure.ToException(_token)
                 };
                 
                 if (_stillThinking >= 3 || _parsingFailure >= 3)
@@ -147,10 +146,7 @@ public sealed class AgentTask {
         if (result is OperationResult.Ok)
             return;
 
-        if (result is OperationResult.Cancelled)
-            throw new AgentTaskException(OperationResult.Cancelled);
-
-        throw new AgentTaskException(result);
+        throw result.ToException(token);
     }
 
     private async Task<StatesEnum> Ask() {
@@ -177,7 +173,7 @@ public sealed class AgentTask {
 
         // Critical failure, this exits the task
         if (outcome.Value is not { } reply)
-            throw outcome.Result.ToException();
+            throw outcome.Result.ToException(_token);
 
         DebugLog.Transcript(Id, "ASK", "MODEL REPLY", reply);
 
@@ -215,7 +211,7 @@ public sealed class AgentTask {
 
         // Critical failure, this exits the task
         if (outcome.Value is not { } reply)
-            throw outcome.Result.ToException();
+            throw outcome.Result.ToException(_token);
 
         DebugLog.Transcript(Id, "ANSWER", "MODEL REPLY", reply);
 
@@ -261,7 +257,7 @@ public sealed class AgentTask {
 
         // Critical failure, this exits the task
         if (outcome.Value is not { } reply)
-            throw new AgentTaskException(outcome.Result);
+            throw outcome.Result.ToException(_token);
 
         DebugLog.Transcript(Id, "DECIDE", "MODEL REPLY", reply);
 
@@ -289,8 +285,11 @@ public sealed class AgentTask {
         _parsingFailure = 0;
         _thinkContinuation = null;
 
-        if (parsedCall.Value.Type is CommandType.Ask or CommandType.Answer)
-            return (StatesEnum)parsedCall.Value.Type;
+        if (parsedCall.Value.Type is CommandType.Ask)
+            return StatesEnum.Ask;
+
+        if (parsedCall.Value.Type is CommandType.Answer)
+            return StatesEnum.Answer;
 
         // Start execution
         _lastCall = parsedCall.Value;
@@ -301,7 +300,7 @@ public sealed class AgentTask {
 
         // Critical failure
         if (_lastCall is null)
-            throw new AgentTaskException(OperationResult.GeneralFailure); 
+            throw OperationResult.GeneralFailure.ToException(_token);
 
         // Read is only valid if it's the last call
         if (_lastCall.Type is not CommandType.Read)
@@ -378,7 +377,7 @@ public sealed class AgentTask {
 
         // Critical failure, this exits the task
         if (outcome.Value is not { } reply2)
-            throw new AgentTaskException(outcome.Result);
+            throw outcome.Result.ToException(_token);
 
         DebugLog.Transcript(Id, "RESOLVE", "MODEL REPLY", reply2);
 
@@ -408,7 +407,7 @@ public sealed class AgentTask {
 
         // Clarification not provided, this exits the task
         if (parsedCall.Value.Type is CommandType.Cancel)
-            throw new AgentTaskException(OperationResult.ClarificationNotProvided);
+            throw OperationResult.ClarificationNotProvided.ToException(_token);
 
         return StatesEnum.Decide;
     }
