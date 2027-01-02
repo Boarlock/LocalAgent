@@ -16,13 +16,6 @@ public enum CommandType {
     Think
 }
 
-public enum GrammarType {
-
-    Files,
-    Dirs,
-    Items
-}
-
 [Flags]
 public enum InitializationStatus {
 

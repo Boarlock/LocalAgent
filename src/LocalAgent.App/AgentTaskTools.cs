@@ -46,9 +46,8 @@ public static class AgentTaskTools {
 
             token.ThrowIfCancellationRequested();
 
-            // Guard handles the exception
             using Stream stream = AndroidApp.Context.ContentResolver!.OpenInputStream(doc.Document!)
-                ?? throw new Java.Lang.IllegalStateException("Input stream is null");
+                ?? throw OperationResult.ProviderUnavailable.ToException(token);
 
             if (isText) {
 
@@ -89,7 +88,10 @@ public static class AgentTaskTools {
                 Value = "**EMPTY**"
             };
 
-        return result;
+        return result with {
+
+            Value = $"{doc.Name}{(doc.Extension is "" ? string.Empty : "." + doc.Extension)}: {result}"
+        };
     }
 
     public static async Task<OperationResult> RenameDocument(
@@ -347,7 +349,7 @@ public static class AgentTaskTools {
         => await Guard.RunAsync(async () => {
 
             using Stream source = AndroidApp.Context.ContentResolver!.OpenInputStream(doc.Document!)
-                    ?? throw new System.IO.IOException("Source stream is null");
+                    ?? throw new AgentTaskException(OperationResult.IoError);
 
             await using var destination = new FileStream(
                     backupPath,

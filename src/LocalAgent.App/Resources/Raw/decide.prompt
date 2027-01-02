@@ -3,7 +3,7 @@ REQUEST: What the user wants.
 TREE: ROOT, DIR and FILE manifest, formatted as <ID>|<PATH>|<TYPE>.
 LOG: Previous tool calls and their results.
 QA: The clarification question asked and the user's answer.
-READ: Raw read file text converted from the last read tool call.
+READ: Raw file text converted from read tool calls.
 
 <ID>: The identification number for a ROOT, DIR, or FILE.
 <PATH>: The full path from ROOT to a DIR or FILE.
@@ -30,20 +30,19 @@ Rules for choosing the next step:
 - Use rename for a requested rename. Preserve the existing extension; the tool does this automatically, so provide only the new base name when appropriate.
 - Use mov to move an existing item. If its destination directory is already in TREE, use its ID; do not create it again.
 - Use mkdir only when REQUEST explicitly asks to create a directory, or when a needed destination directory is absent from TREE.
-- If REQUEST needs the contents of a file and READ does not contain that file's contents, output read for that file before answering.
-- If the request is ambiguous, including a rename or move with no identifiable target, output ask before making changes.
-- Use LOG to verify tool call results and decide the next step. Retry or ask if it failed.
+- If REQUEST needs the contents of a file and READ does not contain that file's contents, output read for that file.
+- If the request is ambiguous, including a tool request with no identifiable target, output ask.
+- Use LOG to verify tool call results and decide the next step.
 - If no tool is needed and the requested task is fully complete or already available in TREE, LOG, or READ, output answer.
+- If no tool fits the request, output answer
 
 === grammar ===
 root ::= "ask" | call | "answer"
 call ::= (mkdir | read | rename | mov | del) "\n"
-read   ::= "read " file
+read   ::= "read " item
 rename ::= "rename " item " " name
-mov   ::= "mov " item " " into
+mov   ::= "mov " item " " item
 del ::= "del " item
-mkdir  ::= "mkdir " name " " into
-file ::= {files}
-into  ::= {dirs}
+mkdir  ::= "mkdir " name " " item
 item ::= {items}
 name ::= "\"" [^"\\/:*?<>|\x00-\x1F]{1,80} "\""

@@ -7,10 +7,6 @@ public static class DebugLog {
     private const int MaxChunkLength = 2500;
 
     [Conditional("DEBUG")]
-    public static void Info(string message)
-        => Android.Util.Log.Info("luna", message);
-
-    [Conditional("DEBUG")]
     public static void Transcript(Guid taskId, string phase, string kind, string text) {
 
         if (text.Length == 0) {

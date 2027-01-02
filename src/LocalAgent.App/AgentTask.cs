@@ -18,7 +18,7 @@ public sealed class AgentTask {
     private AgentTaskCall? _lastCall;
     private string _log = "";
     private string _qa = "";
-    private OperationOutcome<string?> _readFile;
+    private string? _readFile;
     private bool _retry;
     private int _stillThinking;
     private int _parsingFailure;
@@ -45,7 +45,7 @@ public sealed class AgentTask {
            $"TREE{(_cacheIncomplete ? " (incomplete)" : string.Empty)}:\n{AgentDocumentManifest.GetDocumentManifest(_documents)}\n" +
            $"LOG:\n{_log}\n" +
            $"QA:\n{_qa}\n" +
-           $"READ:\n{(_readFile.Value ?? "").Replace("<|", "< |")}";
+           $"READ:\n{(_readFile ?? "").Replace("<|", "< |")}";
 
     private void CacheDocuments(bool clearRestoredEntries) {
 
@@ -74,7 +74,10 @@ public sealed class AgentTask {
                 var outcome = await AgentTaskTools.ReadFile(_documents, call.Id, _token);
 
                 // Preserves data even if operation didn't complete successfully / interrupted read
-                _readFile = outcome;
+                _readFile += outcome.Value is { } value
+                    ? value + "\n"
+                    : string.Empty;
+
                 return outcome.Result;
             case CommandType.Delete:
                 result = await AgentTaskTools.DeleteDocument(_documents, call.Id, _token);
@@ -138,9 +141,6 @@ public sealed class AgentTask {
 
             return OperationResult.Ok;
 
-        }, _ => {
-
-            // Implement finally logging eventually
         });
 
         if (result is OperationResult.Ok)
@@ -239,10 +239,7 @@ public sealed class AgentTask {
             _thinkContinuation);
 
         // Constrain tokens with grammar
-        grammar = grammar?
-            .Replace("{files}", _documents.GetIds(GrammarType.Files))
-            .Replace("{dirs}", _documents.GetIds(GrammarType.Dirs))
-            .Replace("{items}", _documents.GetIds(GrammarType.Items));
+        grammar = grammar?.Replace("{items}", _documents.GetIds());
 
         DebugLog.Transcript(Id, "DECIDE", "MODEL PROMPT", modelPrompt);
 

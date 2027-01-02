@@ -1,6 +1,5 @@
 using Android.App;
 using Android.Content;
-using System.Diagnostics;
 
 namespace LocalAgent.App;
 

@@ -104,20 +104,8 @@ public sealed class AgentDocumentIndex<TUri>
             IdByPath.ContainsKey(bare + "/");
     }
 
-    public string GetIds(GrammarType type) {
-
-        Func<AgentDocument<TUri>, bool> match = type switch {
-
-            GrammarType.Files => d => d.Type != DirectoryType,
-            GrammarType.Dirs => d => d.Type == DirectoryType,
-            GrammarType.Items => d => !RootIds.Contains(d.Id),
-            _ => throw new AgentTaskException(OperationResult.GrammarUnexpected)
-        };
-
-        string joined = string.Join(" | ", DocumentById.Values
-            .Where(d => d.Result is OperationResult.Ok && match(d))
+    public string GetIds() 
+        => string.Join(" | ", DocumentById.Values
+            .Where(d => d.Result is OperationResult.Ok)
             .Select(d => $"\"{d.Id}\""));
-
-        return joined.Length > 0 ? joined : "\"0\""; // parser must reject 0
-    }
 }

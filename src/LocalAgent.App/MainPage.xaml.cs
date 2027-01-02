@@ -195,26 +195,4 @@ public partial class MainPage : ContentPage {
         if (e.PropertyName == nameof(_app.WaitingForUser))
             OnPropertyChanged(nameof(PromptingAvailable));
     }
-
-    private string DiagnoseModelPath(ModelEntry modelEntry) {
-
-        string modelPath = Path.Combine(_app.ModelDir, modelEntry.FileName);
-
-        var dir = Path.GetDirectoryName(modelPath);
-        var sb = new System.Text.StringBuilder();
-
-        sb.AppendLine($"Path: {modelPath}");
-        sb.AppendLine($"Exists: {File.Exists(modelPath)}");
-
-        if (File.Exists(modelPath))
-            sb.AppendLine($"Size: {new FileInfo(modelPath).Length:N0}");
-
-        sb.AppendLine($"Dir exists: {Directory.Exists(dir)}");
-
-        if (Directory.Exists(dir))
-            foreach (var f in Directory.GetFiles(dir))
-                sb.AppendLine($" {Path.GetFileName(f)} ({new FileInfo(f).Length:N0})");
-
-        return sb.ToString();
-    }
 }

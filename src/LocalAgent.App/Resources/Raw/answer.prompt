@@ -10,3 +10,5 @@ READ: Raw read file text converted from the last read tool call.
 <TYPE>: Either ROOT, DIR or FILE.
 
 Write a short, plain-language answer to the user based on REQUEST, TREE, LOG, QA (when present) and READ (when present).
+
+Only report operations as successful if LOG indicates that the operation was successful. If LOG indicates that the operation failed, report it as a failure and include the reason for the failure.
