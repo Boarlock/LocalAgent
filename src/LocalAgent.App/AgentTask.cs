@@ -20,7 +20,6 @@ public sealed class AgentTask {
     private AgentTaskCall? _lastCall;
     private string _log = "";
     private string _qa = "";
-    private string? _readFile;
     private bool _retry;
     private int _stillThinking;
     private int _parsingFailure;
@@ -42,16 +41,28 @@ public sealed class AgentTask {
     private void Go(StatesEnum next)
         => _machine.TransitionState(_machine.GetState(next));
 
+    private string BuildReadText() {
+
+        StringBuilder sb = new();
+
+        foreach (var (id, text) in _readFileCache)
+            if (_documents.GetPath(id) is { } path)
+                sb.AppendLine($"=== {path} ===").AppendLine(text);
+
+        return sb.ToString().Replace("<|", "< |");
+    }
+
     private string BuildTurn()
         => $"REQUEST:\n{_userPrompt}\n" +
            $"TREE{(_cacheIncomplete ? " (incomplete)" : string.Empty)}:\n{AgentDocumentManifest.GetDocumentManifest(_documents)}\n" +
            $"LOG:\n{_log}\n" +
            $"QA:\n{_qa}\n" +
-           $"READ:\n{(_readFile ?? "").Replace("<|", "< |")}";
+           $"READ:\n{(BuildReadText()).Replace("<|", "< |")}";
 
     private void CacheDocuments(bool clearRestoredEntries) {
 
         _cacheIncomplete = false;
+        _readFileCache.Clear();
 
         var result = Guard.Run(() => {
 
@@ -75,18 +86,9 @@ public sealed class AgentTask {
             case CommandType.Read:
                 var outcome = await AgentTaskTools.ReadFile(_documents, call.Id, _token);
 
-                if (outcome.Value is not null) {
-
+                if (outcome.Value is not null)
                     _readFileCache[call.Id] = outcome.Value;
-
-                    StringBuilder sb = new();
-
-                    foreach (var value in _readFileCache.Values)
-                        sb.Append(value);
-
-                    _readFile = sb.ToString();
-                }
-
+                
                 return outcome.Result;
             case CommandType.Delete:
                 result = await AgentTaskTools.DeleteDocument(_documents, call.Id, _token);
